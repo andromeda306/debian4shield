@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Late systemd-shutdown hook. Root may be read-only: write only to kernel console.
+set -eu
+case ${1:-} in poweroff|reboot|halt|kexec) ;; *) exit 64 ;; esac
+root_line=$(awk '$2 == "/" { print $1 " " $3 " " $4; exit }' /proc/mounts)
+printf '<0>Shield late shutdown hook: action=%s root=%s\n' "$1" "${root_line:-not listed}" > /dev/kmsg

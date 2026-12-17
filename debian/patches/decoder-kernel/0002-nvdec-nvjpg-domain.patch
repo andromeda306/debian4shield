@@ -1,0 +1,15 @@
+From: Mikko Perttunen <mperttunen@nvidia.com>
+Subject: arm64: tegra: Make NVDEC a subdomain of NVJPG
+Source: https://lore.kernel.org/all/20261015-b4-t210-pd_nvdec-nesting-v1-2-39a36b622eac@nvidia.com/
+Requires: 0001-pmc-nested-power-domains.patch FIRST
+
+--- a/arch/arm64/boot/dts/nvidia/tegra210.dtsi
++++ b/arch/arm64/boot/dts/nvidia/tegra210.dtsi
+@@ -935,6 +935,7 @@
+ 			pd_nvdec: nvdec {
+ 				clocks = <&tegra_car TEGRA210_CLK_NVDEC>;
+ 				resets = <&tegra_car 194>;
++				power-domains = <&pd_nvjpg>;
+ 				#power-domain-cells = <0>;
+ 			};
+ 

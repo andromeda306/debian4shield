@@ -1,0 +1,28 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -24,0 +25,3 @@
++#include <array>
++#include <thread>
++#include <system_error>
+@@ -1020,2 +1023,19 @@
+-        if(!shield_download_tiled_nv12(target->data.data(),target->data.size(),
+-            surface_map,surface_buffer->gem->size(),width,height,surface->pitch))
++        unsigned workers=1;
++        const char *thread_count=std::getenv("SHIELD_CPU_DETILE_THREADS");
++        if(thread_count && !std::strcmp(thread_count,"2")) workers=2;
++        if(thread_count && !std::strcmp(thread_count,"4")) workers=4;
++        std::array<bool,4> success{};
++        std::array<std::thread,3> threads;
++        auto copy=[&](unsigned worker) {
++            success[worker]=shield_download_tiled_nv12(target->data.data(),target->data.size(),
++                surface_map,surface_buffer->gem->size(),width,height,surface->pitch,worker,workers);
++        };
++        try {
++            for(unsigned i=1;i<workers;++i) threads[i-1]=std::thread(copy,i);
++            copy(0);
++        } catch(const std::system_error&) {
++            for(auto& thread:threads) if(thread.joinable()) thread.join();
++            return VA_STATUS_ERROR_ALLOCATION_FAILED;
++        }
++        for(auto& thread:threads) if(thread.joinable()) thread.join();
++        if(!std::all_of(success.begin(),success.begin()+workers,[](bool ok){return ok;}))

@@ -1,0 +1,12 @@
+[Unit]
+Description=Diagnostic persistent journal flush and one-second sync
+DefaultDependencies=no
+Requires=systemd-journald.service
+After=systemd-journald.service
+Before=basic.target
+
+[Service]
+ExecStartPre=/usr/bin/journalctl --flush
+ExecStart=/usr/bin/bash -c 'while /usr/bin/journalctl --sync; do /usr/bin/sleep 1; done'
+Restart=on-failure
+RestartSec=1

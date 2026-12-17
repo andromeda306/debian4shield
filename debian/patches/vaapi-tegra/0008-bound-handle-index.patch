@@ -1,0 +1,195 @@
+Subject: experimental: bound handle index and unwind image publication
+
+--- a/objects.h
++++ b/objects.h
+@@ -27,6 +27,7 @@
+ #include <mutex>
+ #include <vector>
+ #include <memory>
++#include "decoder-handle-table.h"
+ 
+ #include <va/va_backend.h>
+ 
+@@ -79,7 +80,7 @@
+ 
+ private:
+     std::mutex _lock;
+-    std::vector<Object *> _objects;
++    ShieldDecoderHandleTable<Object> _objects;
+ 
+     VAGenericID addGeneric(Object *obj);
+     Object *getGeneric(VAGenericID id);
+--- a/objects.cpp
++++ b/objects.cpp
+@@ -29,10 +29,8 @@
+ 
+ void Objects::clear()
+ {
+-    for (Object *obj : _objects)
+-        delete obj;
+-
+-    _objects.clear();
++    std::lock_guard<std::mutex> guard(_lock);
++    _objects.clear([](Object *object) { delete object; });
+ }
+ 
+ Surface * Objects::createSurface(VASurfaceID* id)
+@@ -93,79 +91,47 @@
+ 
+ VAGenericID Objects::addGeneric(Object* obj)
+ {
+-    std::lock_guard<std::mutex> g(_lock);
+-    VAGenericID id;
+-
+-    _objects.push_back(obj);
+-    id = _objects.size();
+-
+-    return id;
++    std::lock_guard<std::mutex> guard(_lock);
++    return _objects.insert(obj);
+ }
+ 
+ Object * Objects::getGeneric(VAGenericID id)
+ {
+-    std::lock_guard<std::mutex> g(_lock);
+-
+-    if (id == 0 || id > _objects.size())
+-        return nullptr;
+-
+-    Object *obj = _objects[id-1];
+-
+-    return obj;
++    std::lock_guard<std::mutex> guard(_lock);
++    return _objects.lookup(id);
+ }
+ 
+ void Objects::destroyImage(VAImageID id)
+ {
+     std::lock_guard<std::mutex> guard(_lock);
+-    if (id == 0 || id > _objects.size())
+-        return;
+-    Image *image = dynamic_cast<Image *>(_objects[id-1]);
+-    if (!image)
+-        return;
+-    VABufferID buffer_id = image->description.buf;
+-    if (buffer_id && buffer_id <= _objects.size() &&
+-        _objects[buffer_id-1] == image->buffer) {
+-        delete _objects[buffer_id-1];
+-        _objects[buffer_id-1] = nullptr;
+-    }
+-    delete image;
+-    _objects[id-1] = nullptr;
++    auto *image = dynamic_cast<Image *>(_objects.lookup(id));
++    if (!image) return;
++    auto buffer_id = image->description.buf;
++    if (_objects.lookup(buffer_id) == image->buffer)
++        delete _objects.remove(buffer_id);
++    delete _objects.remove(id);
+ }
+ 
+ void Objects::destroySurface(VASurfaceID id)
+ {
+     std::lock_guard<std::mutex> guard(_lock);
+-    if (id == 0 || id > _objects.size())
+-        return;
+-    Surface *surface = dynamic_cast<Surface *>(_objects[id-1]);
+-    if (!surface)
+-        return;
+-    VABufferID buffer_id = surface->buffer;
+-    if (buffer_id && buffer_id <= _objects.size()) {
+-        delete _objects[buffer_id-1];
+-        _objects[buffer_id-1] = nullptr;
+-    }
+-    delete surface;
+-    _objects[id-1] = nullptr;
++    auto *surface = dynamic_cast<Surface *>(_objects.lookup(id));
++    if (!surface) return;
++    delete _objects.remove(surface->buffer);
++    delete _objects.remove(id);
+ }
+ 
+ void Objects::destroyBuffer(VABufferID id)
+ {
+     std::lock_guard<std::mutex> guard(_lock);
+-    if (!id || id > _objects.size())
+-        return;
+-    auto *buffer = dynamic_cast<Buffer *>(_objects[id-1]);
+-    if (!buffer || !buffer->application_owned || buffer->map_count)
+-        return;
+-    delete buffer;
+-    _objects[id-1] = nullptr;
++    auto *buffer = dynamic_cast<Buffer *>(_objects.lookup(id));
++    if (!buffer || !buffer->application_owned || buffer->map_count) return;
++    delete _objects.remove(id);
+ }
+ 
+ void Objects::destroyContext(VAContextID id)
+ {
+     std::lock_guard<std::mutex> guard(_lock);
+-    if (!id || id > _objects.size() || !dynamic_cast<Context *>(_objects[id-1]))
+-        return;
+-    delete _objects[id-1];
+-    _objects[id-1] = nullptr;
++    if (!dynamic_cast<Context *>(_objects.lookup(id))) return;
++    delete _objects.remove(id);
+ }
+--- a/main.cpp
++++ b/main.cpp
+@@ -784,32 +784,32 @@
+     if (width <= 0 || height <= 0 || !shield_nv12_layout(width, height, layout))
+         return VA_STATUS_ERROR_INVALID_PARAMETER;
+ 
+-    auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
+-    int err = gem->allocate(layout.bytes);
+-    if (err)
++    VAImage description{};
++    VAImageID created = 0;
++    try {
++        auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
++        if (gem->allocate(layout.bytes))
++            return VA_STATUS_ERROR_ALLOCATION_FAILED;
++        Image *image = DRIVER_DATA->objects.createImage(&description.image_id);
++        created = description.image_id;
++        Buffer *buffer = DRIVER_DATA->objects.createBuffer(&description.buf);
++        description.format = *format;
++        description.width = width;
++        description.height = height;
++        description.data_size = layout.bytes;
++        description.num_planes = 2;
++        description.pitches[0] = layout.pitch;
++        description.pitches[1] = layout.pitch;
++        description.offsets[1] = layout.chroma_offset;
++        buffer->has_gem = true;
++        buffer->gem = std::move(gem);
++        image->buffer = buffer;
++        image->description = description;
++        *image_data = description;
++    } catch (const std::bad_alloc &) {
++        if (created) DRIVER_DATA->objects.destroyImage(created);
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+-
+-    *image_data = {};
+-    Image *image = DRIVER_DATA->objects.createImage(&image_data->image_id);
+-    Buffer *buffer = DRIVER_DATA->objects.createBuffer(&image_data->buf);
+-
+-    image_data->format = *format;
+-    image_data->width = width;
+-    image_data->height = height;
+-    image_data->data_size = layout.bytes;
+-    image_data->num_planes = 2;
+-    image_data->pitches[0] = layout.pitch;
+-    image_data->pitches[1] = layout.pitch;
+-    image_data->offsets[0] = 0;
+-    image_data->offsets[1] = layout.chroma_offset;
+-    image_data->num_palette_entries = 0;
+-    image_data->entry_bytes = 0;
+-
+-    buffer->has_gem = true;
+-    buffer->gem = std::move(gem);
+-
+-    image->buffer = buffer;
+-    image->description = *image_data;
++    }
+ 
+     return VA_STATUS_SUCCESS;
+ }

@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  --background: #0d100d;
+  --terminal-background: #0b0e0b;
+  --surface: #171c16;
+  --surface-hover: #2c3826;
+  --surface-accent: #202d18;
+  --control: #22291f;
+  --border: #343f2c;
+  --control-border: #718364;
+  --text: #eef2e9;
+  --muted: #aab5a2;
+  --accent: #a8e851;
+  --accent-hover: #bbf477;
+  --accent-ink: #111807;
+  --danger: #ffada8;
+  background: var(--background);
+  color: var(--text);
+}
+*{box-sizing:border-box}body{margin:0;border-top:2px solid var(--accent)}header,main,footer{max-width:1280px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border)}h1{font-size:26px;margin:5px 0}h2{font-size:16px;margin:0 0 14px}small,.hint,footer{color:var(--muted)}header small{letter-spacing:.14em;font-size:11px;color:var(--accent)}
+#connection{font-size:13px;color:var(--muted)}
+#connection.connected{color:var(--accent)}
+form{max-width:380px;margin:7vh auto;background:var(--surface);padding:28px;border-radius:12px}label{display:block;margin:18px 0;font-size:14px}input{display:block;width:100%;padding:12px;margin-top:8px;background:var(--background);border:1px solid var(--control-border);border-radius:6px;color:inherit}button,a{font:inherit;font-size:13px;cursor:pointer;border:1px solid var(--control-border);background:var(--control);color:var(--text);padding:9px 13px;border-radius:6px;text-decoration:none}button:hover,a:hover{background:var(--surface-hover)}button:disabled{opacity:.5}
+
+#login > button,
+#upload-choose:not(:disabled) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+#login > button:hover,
+#upload-choose:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+:where(a, button, input, select):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.cards {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.card,.details section{padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:9px}
+.card {
+  padding: 12px;
+  overflow-wrap: anywhere;
+}
+.card span{display:block;color:var(--muted);font-size:12px}.card strong{display:block;font-size:20px;margin-top:9px}.card small{display:block;font-size:11px;margin-top:8px}.details{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:20px}pre{font-size:12px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}.shell{margin-bottom:20px;border:1px solid var(--border);border-radius:9px;overflow:hidden;background:var(--terminal-background)}.toolbar{display:flex;justify-content:space-between;align-items:center;padding:15px;background:var(--surface);gap:10px}.toolbar h2{margin:0}.toolbar div{display:flex;gap:8px;flex-wrap:wrap}#terminal{height:470px;padding:8px;overflow:hidden}.hint{padding:0 15px;font-size:12px}#error{color:var(--danger);min-height:20px}footer{font-size:12px;text-align:center}[hidden]{display:none!important}
+@media (max-width: 750px) {
+  header,main{padding:16px}
+  .cards {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .details{grid-template-columns:1fr}
+  .toolbar{align-items:flex-start;flex-direction:column}
+  #terminal{height:420px}
+  header{gap:16px}
+  #connection{max-width:150px}
+}
+.media-panel{padding:18px;background:var(--surface);border:1px solid var(--border);border-radius:9px;margin-bottom:20px}
+#media-upload{border-style:dashed}
+#media-upload.dragging{border-color:var(--accent);background:var(--surface-accent)}
+.upload-controls{display:flex;align-items:end;flex-wrap:wrap;gap:12px}
+.upload-controls label{display:grid;gap:6px;margin:0}
+.upload-controls select{padding:8px;background:var(--background);color:inherit;border:1px solid var(--control-border);border-radius:6px;max-width:75vw}
+.upload-path{font-size:14px;overflow-wrap:anywhere;margin:0 0 12px}
+#upload-new-folder{max-width:none;padding:0;margin:12px 0 0;background:none}
+#upload-folder-name{margin:0;padding:8px}
+#upload-status,.upload-queue small{color:var(--muted);font-size:13px}
+.upload-queue{display:grid;gap:8px;padding:0;list-style:none;margin:0}
+.upload-queue li{display:grid;gap:4px;overflow-wrap:anywhere}
+.upload-queue progress{width:100%;height:8px;accent-color:var(--accent)}

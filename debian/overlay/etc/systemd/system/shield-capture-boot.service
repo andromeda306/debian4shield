@@ -1,0 +1,15 @@
+[Unit]
+Description=Preserve a bounded early kernel log on USB root
+After=local-fs.target systemd-journald.service systemd-modules-load.service
+ConditionPathExists=/etc/shield/admin-user
+
+[Service]
+Type=oneshot
+# File/directory fsync keeps evidence durable without flushing unrelated writers.
+TimeoutStartSec=60s
+ExecStart=/usr/local/sbin/shield-capture-boot
+RemainAfterExit=yes
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

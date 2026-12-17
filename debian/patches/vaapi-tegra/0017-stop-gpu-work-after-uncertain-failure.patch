@@ -1,0 +1,76 @@
+--- a/gem.h
++++ b/gem.h
+@@ -30,0 +31 @@
++#include "decoder-fault-state.h"
+--- a/gem.cpp
++++ b/gem.cpp
+@@ -40,0 +41,15 @@
++ShieldGpuFaultState& shield_gpu_state() noexcept
++{
++    static ShieldGpuFaultState state;
++    return state;
++}
++
++void shield_stop_gpu(ShieldGpuFailure reason) noexcept
++{
++    const int saved_errno = errno;
++    if (shield_gpu_state().latch(reason))
++        fprintf(stderr, "GPU backend stopped after failure stage=%u; further GPU work refused\n",
++                static_cast<unsigned>(reason));
++    errno = saved_errno;
++}
++
+@@ -59 +74,7 @@
+-    return ::ioctl(_fd, request, ptr);
++    const auto command = static_cast<uint32_t>(request);
++    const bool submit = command == static_cast<uint32_t>(DRM_IOCTL_TEGRA_CHANNEL_SUBMIT) ||
++                        command == static_cast<uint32_t>(DRM_IOCTL_TEGRA_SUBMIT);
++    if (submit && shield_gpu_state().faulted()) { errno=EIO; return -1; }
++    int result = ::ioctl(_fd, request, ptr);
++    if (submit && result) shield_stop_gpu(ShieldGpuFailure::Submit);
++    return result;
+@@ -136,0 +158 @@
++    if (shield_gpu_state().faulted()) return -EIO;
+@@ -151,0 +174 @@
++            shield_stop_gpu(ShieldGpuFailure::Wait);
+@@ -164,0 +188 @@
++            shield_stop_gpu(ShieldGpuFailure::Wait);
+@@ -230,0 +255 @@
++    if (shield_gpu_state().faulted()) return -EIO;
+@@ -268 +293 @@
+-    if (!_valid)
++    if (shield_gpu_state().faulted() || !_valid)
+--- a/main.cpp
++++ b/main.cpp
+@@ -419,0 +420 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -468,0 +470 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -764,0 +767 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -790,0 +794 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -796,0 +801 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -910,0 +916 @@
++    if (shield_gpu_state().faulted()) return VA_STATUS_ERROR_OPERATION_FAILED;
+--- a/engines/nvdec.cpp
++++ b/engines/nvdec.cpp
+@@ -93,0 +94 @@
++    if (shield_gpu_state().faulted()) return -EIO;
+@@ -418,0 +420 @@
++    if (shield_gpu_state().faulted()) return -EIO;
+@@ -606 +608,4 @@
+-    if (!valid) return -EIO;
++    if (!valid) {
++        shield_stop_gpu(ShieldGpuFailure::DecodeStatus);
++        return -EIO;
++    }
+--- a/engines/vic.cpp
++++ b/engines/vic.cpp
+@@ -31,0 +32 @@
++#include <cerrno>
+@@ -126,0 +128 @@
++    if (shield_gpu_state().faulted()) return -EIO;
+@@ -189,0 +192 @@
++    if (shield_gpu_state().faulted()) return -EIO;

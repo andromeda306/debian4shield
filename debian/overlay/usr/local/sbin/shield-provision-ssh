@@ -1,0 +1,34 @@
+#!/bin/bash
+# No key is in the reusable image. Import a deployment public key once.
+# Either place /etc/shield/authorized_keys on the deployed root disk, or use
+# a separate filesystem labelled SHIELDSETUP with authorized_keys at its root.
+set -euo pipefail
+admin=$(cat /etc/shield/admin-user)
+[[ $admin =~ ^[a-z_][a-z0-9_-]{0,31}$ && $admin != root ]] || exit 1
+home=$(getent passwd "$admin" | cut -d: -f6)
+[[ $home == /home/"$admin" ]] || exit 1
+destination="$home/.ssh/authorized_keys"
+[[ ! -s $destination ]] || exit 0
+source_key=/etc/shield/authorized_keys
+setup_mount=""
+cleanup() {
+  if [[ -n $setup_mount ]]; then
+    umount "$setup_mount"
+    rmdir "$setup_mount"
+  fi
+}
+trap cleanup EXIT
+if [[ ! -s $source_key ]]; then
+  device=$(blkid -L SHIELDSETUP) || {
+    echo 'No deployment public key supplied. SSH remains unavailable.' >&2
+    exit 1
+  }
+  setup_mount=$(mktemp -d /run/shield-setup.XXXXXX)
+  mount -o ro,nosuid,nodev,noexec "$device" "$setup_mount"
+  source_key="$setup_mount/authorized_keys"
+fi
+[[ -s $source_key ]] || { echo 'Provisioning authorized_keys is missing or empty.' >&2; exit 1; }
+ssh-keygen -l -f "$source_key" >/dev/null
+install -d -m 700 -o "$admin" -g "$admin" "$home/.ssh"
+install -m 600 -o "$admin" -g "$admin" "$source_key" "$destination"
+echo "Deployment SSH public key installed for $admin."

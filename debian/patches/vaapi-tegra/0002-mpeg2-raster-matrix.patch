@@ -1,0 +1,29 @@
+Subject: EXPERIMENTAL: translate VA MPEG2 quant matrices to NVDEC raster order
+
+VA-API's VAIQMatrixBufferMPEG2 explicitly supplies zigzag matrices. NVDEC
+expects raster matrices. Preserve existing raster defaults when not supplied.
+Applied only by the separate diagnostic builder; installed driver unchanged.
+
+--- a/engines/nvdec.cpp
++++ b/engines/nvdec.cpp
+@@ -29,6 +29,7 @@
+ #include <cstring>
+ #include <vector>
+ 
++#include "decoder-mpeg2-matrix.h"
+ #include "../engine_headers/host1x.h"
+ #include "../engine_headers/nvdec.h"
+ #include "../uapi_headers/tegra_drm.h"
+@@ -202,11 +203,11 @@
+     c->top_field_first = pp.picture_coding_extension.bits.top_field_first;
+ 
+     if (op.mpeg2().iq_matrix.load_intra_quantiser_matrix)
+-        memcpy(c->quant_mat_8x8intra, op.mpeg2().iq_matrix.intra_quantiser_matrix, 64);
++        mpeg2_matrix_to_raster(c->quant_mat_8x8intra, op.mpeg2().iq_matrix.intra_quantiser_matrix);
+     else
+         memcpy(c->quant_mat_8x8intra, quant_mat_8x8intra, sizeof(c->quant_mat_8x8intra));
+     if (op.mpeg2().iq_matrix.load_non_intra_quantiser_matrix)
+-        memcpy(c->quant_mat_8x8nonintra, op.mpeg2().iq_matrix.non_intra_quantiser_matrix, 64);
++        mpeg2_matrix_to_raster(c->quant_mat_8x8nonintra, op.mpeg2().iq_matrix.non_intra_quantiser_matrix);
+     else
+         memcpy(c->quant_mat_8x8nonintra, quant_mat_8x8nonintra, sizeof(c->quant_mat_8x8nonintra));

@@ -1,0 +1,12 @@
+[Unit]
+Description=Prepare missing Shield application defaults without resetting operator settings
+After=local-fs.target
+Before=jellyfin.service shield-web-console.service
+RequiresMountsFor=/etc/jellyfin /var/lib/shield
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/lib/shield/appliance_setup.py --boot
+RemainAfterExit=yes
+TimeoutStartSec=20
+UMask=0027

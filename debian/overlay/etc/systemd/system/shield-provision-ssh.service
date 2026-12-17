@@ -1,0 +1,9 @@
+[Unit]
+Description=Import an administrator public key supplied at deployment
+After=local-fs.target
+Before=ssh.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shield-provision-ssh
+RemainAfterExit=yes

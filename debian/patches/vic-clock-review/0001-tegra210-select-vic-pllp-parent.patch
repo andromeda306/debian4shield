@@ -1,0 +1,8 @@
+--- a/drivers/clk/tegra/clk-tegra210.c
++++ b/drivers/clk/tegra/clk-tegra210.c
+@@ -3563,0 +3564,5 @@
++	/* VIC rate requests only divide the current parent. Do not inherit
++	 * the firmware's oscillator parent, which caps it at19.2MHz.
++	 * Leave the gate off; the VIC driver owns runtime clock enable/rate.
++	 */
++	{ TEGRA210_CLK_VIC03, TEGRA210_CLK_PLL_P, 204000000, 0 },

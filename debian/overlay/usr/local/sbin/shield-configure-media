@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Register an ALREADY MOUNTED separate filesystem. Never formats/repartitions.
+set -euo pipefail
+[[ $(id -u) == 0 && ${1:-} == --uuid && $# == 2 && $2 =~ ^[A-Fa-f0-9-]{4,64}$ ]] || {
+  echo 'Usage: sudo shield-configure-media --uuid <UUID-of-mounted-media-filesystem>' >&2
+  exit 1
+}
+[[ -f /etc/shield/media-underlay-protected ]] || { echo 'Install the protected media mount directory before registering a drive.' >&2; exit 1; }
+python3 - "$2" <<'PY'
+import importlib.util, pathlib, sys, os, grp
+spec = importlib.util.spec_from_file_location('media', '/usr/local/lib/shield/media_storage.py')
+media = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(media)
+uuid = sys.argv[1]
+# Registration creates the library only after checking mount/UUID/block identity.
+result = media.inspect(expected=uuid)
+if result['filesystem'] != 'ext4':
+    raise SystemExit('This initial media profile supports ext4; do not reformat here')
+if result['reason'] == 'Media library directory is missing':
+    library = pathlib.Path(result['share_path'])
+    library.mkdir(mode=0o2770)
+    result = media.inspect(expected=uuid)
+if not result['available']:
+    raise SystemExit(result['reason'])
+library = pathlib.Path(result['share_path'])
+os.chown(library, 0, grp.getgrnam('media').gr_gid)
+os.chmod(library, 0o2770)
+pathlib.Path('/etc/shield/media-uuid').write_text(result['uuid'] + '\n')
+os.chmod('/etc/shield/media-uuid', 0o644)
+pathlib.Path('/etc/systemd/system/srv-media.mount').write_text('''[Unit]
+Description=Registered Shield media filesystem
+DefaultDependencies=no
+After=local-fs.target
+Conflicts=umount.target
+Before=umount.target
+JobTimeoutSec=10s
+Wants=smbd.service
+Before=smbd.service
+
+[Mount]
+What=/dev/disk/by-uuid/''' + result['uuid'] + '''
+Where=/srv/media
+Type=ext4
+Options=defaults,noatime
+TimeoutSec=10
+
+[Install]
+WantedBy=multi-user.target
+''')
+dropin = pathlib.Path('/etc/systemd/system/smbd.service.d/30-media-mount.conf')
+dropin.parent.mkdir(parents=True, exist_ok=True)
+dropin.write_text('''[Unit]
+BindsTo=srv-media.mount
+After=srv-media.mount
+''')
+print(result['source'], result['uuid'], result['drives'])
+PY
+systemctl daemon-reload
+systemctl enable srv-media.mount smbd.service
+systemctl start srv-media.mount smbd.service

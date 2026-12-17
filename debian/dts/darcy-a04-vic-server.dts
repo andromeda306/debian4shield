@@ -1,0 +1,8 @@
+// Opt-in server counterpart of the attended VIC test; same hardware/clock tree.
+#include "darcy-a04-vic-test.dts"
+
+/ {
+    chosen {
+        bootargs = "earlycon=uart8250,mmio32,0x70006000 console=ttyS0,115200n8 console=tty0 fbcon=font:TER16x32 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=10 printk.devkmsg=on cfg80211.ieee80211_regdom=@WIFI_COUNTRY@ root=@SYSTEM_ROOT@ rootwait=90 ro module_blacklist=nouveau,lm90";
+    };
+};

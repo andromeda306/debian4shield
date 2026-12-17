@@ -1,0 +1,48 @@
+Subject: diagnostic: reset and observe firmware status after completed submission
+
+--- a/engines/nvdec.cpp
++++ b/engines/nvdec.cpp
+@@ -416,13 +416,16 @@
+     int err, i;
+     uint32_t* cmd = (uint32_t*)_cmd_bo.map();
+     void *c = _config_bo.map();
++    void *status = _status_bo.map();
+     std::vector<drm_tegra_reloc> relocs;
+     std::vector<drm_tegra_submit_buf> relocs_new;
+     uint32_t application_id, codec_type;
+     std::vector<GemBuffer *> surfaces;
+ 
+-    if (!c || !cmd)
++    if (!c || !cmd || !status)
+         return 1;
++    // Output-only status belongs to this submission, never a previous picture.
++    memset(status, 0, _status_bo.size());
+ 
+     switch (op.codec()) {
+     case NvdecCodec::MPEG2:
+@@ -569,8 +572,22 @@
+             return err;
+         }
+ 
+-        return _dev.waitSyncpoint(_syncpt, submit.fence);
+-    }
+-
++        err = _dev.waitSyncpoint(_syncpt, submit.fence);
++        if (err) return err;
++    }
++
++    static_assert(sizeof(nvdec_status_s) <= 4096 && sizeof(nvdec_status_s) % 4 == 0);
++    nvdec_status_s snapshot{};
++    auto *source = static_cast<volatile uint32_t *>(status);
++    uint32_t target[sizeof(snapshot)/4]{};
++    for (size_t word = 0; word < sizeof(snapshot)/4; ++word)
++        target[word] = source[word];
++    memcpy(&snapshot, target, sizeof(snapshot));
++    fprintf(stderr, "NVDEC_STATUS codec=%u correct=%u errors=%u status=%08x slice=%08x words=",
++            unsigned(op.codec()), snapshot.mbs_correctly_decoded, snapshot.mbs_in_error,
++            snapshot.error_status, snapshot.slice_header_error_code);
++    for (size_t word = 0; word < sizeof(snapshot)/4; ++word)
++        fprintf(stderr, "%08x,", target[word]);
++    fprintf(stderr, "\n");
+     return 0;
+ }

@@ -1,0 +1,46 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -244,2 +244,2 @@
+-    Buffer *buffer = DRIVER_DATA->objects.buffer(surface->buffer);
+-
++    if (!descriptor)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
+@@ -247,30 +247,8 @@
+-        return VA_STATUS_ERROR_UNIMPLEMENTED;
+-
+-    VADRMPRIMESurfaceDescriptor desc;
+-
+-    desc.fourcc = VA_FOURCC_NV12;
+-    desc.width = surface->width;
+-    desc.height = surface->height;
+-
+-    desc.num_objects = 1;
+-    desc.objects[0].fd = buffer->gem->exportFd((flags & VA_EXPORT_SURFACE_WRITE_ONLY) != 0);
+-    if (desc.objects[0].fd == -1)
+-        return VA_STATUS_ERROR_UNKNOWN;
+-    desc.objects[0].size = buffer->gem->size();
+-    desc.objects[0].drm_format_modifier = DRM_FORMAT_NV12;
+-
+-    desc.num_layers = 2;
+-    desc.layers[0].drm_format = DRM_FORMAT_R8;
+-    desc.layers[0].num_planes = 1;
+-    desc.layers[0].object_index[0] = 0;
+-    desc.layers[0].offset[0] = 0;
+-    desc.layers[0].pitch[0] = surface->pitch;
+-    desc.layers[1].drm_format = DRM_FORMAT_GR88;
+-    desc.layers[1].num_planes = 1;
+-    desc.layers[1].object_index[0] = 0;
+-    desc.layers[1].offset[0] = surface->pitch * __ALIGN_KERNEL(surface->height, 16);
+-    desc.layers[1].pitch[0] = surface->pitch;
+-
+-    *(VADRMPRIMESurfaceDescriptor *)descriptor = desc;
+-
+-    return VA_STATUS_SUCCESS;
++        return VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE;
++
++    // Internal surfaces use NVIDIA two-GOB block-linear layout. The inherited
++    // exporter incorrectly placed DRM_FORMAT_NV12 in drm_format_modifier and
++    // exposed an uninitialized descriptor. External import/synchronization has
++    // not been verified. Refuse export without allocating an FD or modifying
++    // caller output; explicit VIC GetImage download remains available.
++    return VA_STATUS_ERROR_UNIMPLEMENTED;

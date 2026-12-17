@@ -1,0 +1,19 @@
+# Per-device data: contains serial numbers. Keep it private.
+device-info/
+
+# Private recovery inputs; provenance is documented in debian/STOCK_RECOVERY.md.
+recovery/
+*.tgz
+
+# Fetched at pinned commits by scripts/03-fetch-sources.sh
+vendor/
+
+# Local build settings
+config.local.sh
+debian/config.local.sh
+
+# Build output
+build/
+out/
+__pycache__/
+backups/

@@ -1,0 +1,50 @@
+--- a/context.h
++++ b/context.h
+@@ -46,0 +47 @@
++        std::vector<VASliceParameterBufferMPEG2> mpeg2_slices;
+--- a/main.cpp
++++ b/main.cpp
+@@ -39,0 +40 @@
++#include "decoder-mpeg2-contract.h"
+@@ -456,0 +458 @@
++    context->mpeg2_slices.clear();
+@@ -709,0 +712,8 @@
++            if (context->op.codec() == NvdecCodec::MPEG2) {
++                try {
++                    context->mpeg2_slices.push_back(
++                        *reinterpret_cast<VASliceParameterBufferMPEG2 *>(buffer->data.data()));
++                } catch (const std::bad_alloc &) {
++                    return VA_STATUS_ERROR_ALLOCATION_FAILED;
++                }
++            }
+@@ -776,0 +787,30 @@
++    // Codec/layout preflight must precede engine open. H264 stays disabled.
++    if (context->op.codec() != NvdecCodec::MPEG2)
++        return VA_STATUS_ERROR_UNSUPPORTED_PROFILE;
++    const auto &picture = context->op.mpeg2();
++    const auto &output = context->op.output();
++    auto checked = shield_mpeg2_picture_contract(picture.picture_parameters,picture.iq_matrix,
++        output.width,output.height,output.pitch,output.bo ? output.bo->size() : 0,
++        output.bo,picture.forward_reference,picture.backward_reference,
++        picture.forward_reference ? picture.forward_reference->size() : 0,
++        picture.backward_reference ? picture.backward_reference->size() : 0);
++    if (checked != VA_STATUS_SUCCESS) return checked;
++    if (context->mpeg2_slices.size() != context->num_slices ||
++        context->slice_data_offsets->size() < (uint64_t(context->num_slices)+1)*4 ||
++        context->total_slice_size > context->slice_data->size())
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    auto *data = static_cast<uint8_t *>(context->slice_data->map());
++    auto *offsets = static_cast<uint32_t *>(context->slice_data_offsets->map());
++    if (!data || !offsets) return VA_STATUS_ERROR_OPERATION_FAILED;
++    if (offsets[0] || uint64_t(offsets[context->num_slices])+16 != context->total_slice_size)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    for (unsigned i=0;i<context->num_slices;++i) {
++        if (offsets[i]>=offsets[i+1] || offsets[i+1]>context->total_slice_size-16)
++            return VA_STATUS_ERROR_INVALID_PARAMETER;
++        checked=shield_mpeg2_slice_contract(context->mpeg2_slices[i],data+offsets[i],
++            offsets[i+1]-offsets[i],picture.picture_parameters.horizontal_size,
++            picture.picture_parameters.vertical_size);
++        if (checked != VA_STATUS_SUCCESS) return checked;
++    }
++    if (std::memcmp(data+offsets[context->num_slices],termination_sequence_mpeg2,16))
++        return VA_STATUS_ERROR_INVALID_PARAMETER;

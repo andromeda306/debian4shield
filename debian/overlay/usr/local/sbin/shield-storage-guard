@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Never deletes data. Stops optional media processing before root space is lost.
+set -euo pipefail
+available=$(df -PB1 / | awk 'NR == 2 {print $4}')
+cache_bytes=$(du -sbx /var/cache/jellyfin 2>/dev/null | awk '{print $1}') || cache_bytes=0
+[[ $cache_bytes =~ ^[0-9]+$ ]] || cache_bytes=0
+[[ $available =~ ^[0-9]+$ ]] || { echo 'Cannot determine root free space' >&2; exit 1; }
+case ${1:---monitor} in
+  --check-start)
+    if ((available < 2147483648 || cache_bytes > 268435456)); then
+      echo 'Jellyfin requires 2 GiB root free space and a persistent cache within 256 MiB' >&2
+      exit 78
+    fi
+    ;;
+  --monitor)
+    state=/run/shield-storage-guard
+    mkdir -p "$state"
+    if ((available < 805306368 || cache_bytes > 268435456)); then
+      if [[ ! -e $state/low-space ]]; then
+        echo 'Root reserve or persistent cache budget exceeded; stopping Jellyfin. Free space and start it manually.' >&2
+        touch "$state/low-space"
+      fi
+      # --no-block avoids waiting behind service startup or shutdown jobs.
+      systemctl --no-block stop jellyfin.service
+    elif [[ -e $state/low-space ]]; then
+      rm "$state/low-space"
+      echo 'Root free-space reserve restored; Jellyfin was not automatically restarted.'
+    fi
+    ;;
+  *) echo 'usage: shield-storage-guard [--monitor|--check-start]' >&2; exit 64 ;;
+esac

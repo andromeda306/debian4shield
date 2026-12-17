@@ -1,0 +1,15 @@
+// Attended VIC parent-clock experiment, isolated from the default server.
+#include "darcy-a04-decoder-test.dts"
+
+&{/i2c@7000d000/pmic@3c} {
+    system-power-controller;
+};
+
+// Board/profile scoped alternative to changing Tegra210's global clock table.
+// Initial 204 MHz is overridden by vic_probe's existing maximum-rate request;
+// with the fixed 408 MHz PLL_P parent, that request is bounded by the divider.
+&{/host1x@50000000/vic@54340000} {
+    assigned-clocks = <&tegra_car TEGRA210_CLK_VIC03>;
+    assigned-clock-parents = <&tegra_car TEGRA210_CLK_PLL_P>;
+    assigned-clock-rates = <204000000>;
+};

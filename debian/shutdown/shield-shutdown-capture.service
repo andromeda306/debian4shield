@@ -1,0 +1,14 @@
+[Unit]
+Description=Preserve bounded diagnostics before Shield shutdown
+After=local-fs.target systemd-journald.service
+Before=jellyfin.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/shield-shutdown-capture
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,120 @@
+name: Build and verify USB image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/**'
+      - 'debian/**'
+      - 'kernel/**'
+      - 'patches/**'
+      - 'rootfs/**'
+      - 'scripts/**'
+      - 'tools/**'
+      - 'config.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shield-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  configuration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.config.outputs.ready }}
+    steps:
+      - name: Check private input configuration
+        id: config
+        env:
+          INPUT_REPOSITORY: ${{ vars.SHIELD_CI_INPUTS_REPOSITORY || github.repository }}
+          INPUT_TAG: ${{ vars.SHIELD_CI_INPUTS_TAG || 'inputs-v1' }}
+          INPUT_TOKEN: ${{ secrets.SHIELD_CI_INPUTS_TOKEN }}
+          CURRENT_REPOSITORY: ${{ github.repository }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo 'Image builds run only from trusted main.' >&2
+            exit 1
+          fi
+          if [[ -n "$INPUT_TAG" ]] && {
+            [[ "$INPUT_REPOSITORY" == "$CURRENT_REPOSITORY" && "$REPOSITORY_PRIVATE" == true ]] ||
+            [[ "$INPUT_REPOSITORY" != "$CURRENT_REPOSITORY" && -n "$INPUT_TOKEN" ]];
+          }; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            message='Image build needs a private input release. For a separate private repository, set SHIELD_CI_INPUTS_REPOSITORY and SHIELD_CI_INPUTS_TOKEN. See debian/CI.md.'
+            echo "$message" >> "$GITHUB_STEP_SUMMARY"
+            echo "$message" >&2
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then exit 1; fi
+          fi
+  image:
+    needs: configuration
+    if: needs.configuration.outputs.ready == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    container: debian:13
+    timeout-minutes: 180
+    steps:
+      - name: Install checkout prerequisites
+        run: apt-get update --error-on=any && apt-get install -y --no-install-recommends git ca-certificates
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install build and verification tools
+        run: bash debian/ci/install-deps.sh
+      - name: Download reviewed private input kit
+        env:
+          GH_TOKEN: ${{ secrets.SHIELD_CI_INPUTS_TOKEN || github.token }}
+          INPUT_REPOSITORY: ${{ vars.SHIELD_CI_INPUTS_REPOSITORY || github.repository }}
+          INPUT_TAG: ${{ vars.SHIELD_CI_INPUTS_TAG || 'inputs-v1' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "$INPUT_TAG" =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]
+          if [[ "$(gh api "repos/$INPUT_REPOSITORY" --jq .private)" != true ]]; then
+            echo 'The configured input repository is inaccessible or is not private.' >&2
+            exit 1
+          fi
+          mkdir -p build/ci-download
+          if ! gh release download "$INPUT_TAG" --repo "$INPUT_REPOSITORY" \
+            --pattern shield-ci-inputs.tar.gz --dir build/ci-download; then
+            echo "Upload shield-ci-inputs.tar.gz to release $INPUT_TAG in $INPUT_REPOSITORY, or check the release access and SHIELD_CI_INPUTS_TAG. See debian/CI.md." >&2
+            exit 1
+          fi
+          python3 debian/ci/input-kit.py hydrate --archive build/ci-download/shield-ci-inputs.tar.gz --output build/ci-sdk
+          rm build/ci-download/shield-ci-inputs.tar.gz
+      - name: Build packages, bootstrap Debian, verify exact image and stage publication
+        run: python3 -u debian/ci/build-image.py --sdk build/ci-sdk
+      - name: Publish verified deployable image
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: shield-usb-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/ci-image/publish/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload bounded failure reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: image-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/ci-image/kernel-config.log
+            build/ci-image/local-tests.log
+            build/ci-image/packages.log
+            build/ci-image/bootstrap-input.log
+            build/ci-image/bootstrap.log
+            build/ci-image/rootfs.log
+            build/ci-image/offline.log
+            build/ci-image/usb-image.log
+            build/ci-image/vm-media.log
+          if-no-files-found: warn
+          retention-days: 7

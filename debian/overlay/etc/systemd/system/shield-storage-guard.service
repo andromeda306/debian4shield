@@ -1,0 +1,10 @@
+[Unit]
+Description=Preserve root filesystem space for essential Shield services
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shield-storage-guard --monitor
+TimeoutStartSec=10
+Nice=10
+LimitCORE=0

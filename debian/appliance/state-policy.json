@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "max_files": 4096,
+  "max_bytes": 134217728,
+  "application_packages": [
+    "jellyfin-server",
+    "samba",
+    "iwd"
+  ],
+  "trees": [
+    "etc/shield",
+    "etc/jellyfin",
+    "etc/systemd/network",
+    "var/lib/jellyfin",
+    "var/lib/iwd",
+    "var/lib/samba",
+    "etc/iwd",
+    "etc/ssh/sshd_config.d"
+  ],
+  "files": [
+    "etc/machine-id",
+    "etc/hostname",
+    "etc/default/jellyfin",
+    "etc/samba/smb.conf",
+    "etc/systemd/system/srv-media.mount"
+  ],
+  "globs": [
+    "etc/ssh/ssh_host_*"
+  ],
+  "excluded": [
+    "media",
+    "logs",
+    "transcodes",
+    "cache",
+    "whole passwd/shadow/group databases"
+  ],
+  "pending": [
+    "selected administrator password/group application and ownership migration",
+    "manual resolution of concurrently changed OS-owned conffiles",
+    "persistent state mounts and application activation",
+    "cross-version database migrations"
+  ],
+  "administrator_authorized_keys": true
+}

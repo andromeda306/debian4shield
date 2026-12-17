@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * P2894-0050-a04 candidate, based on the authenticated stock 9.2.4 board tree.
+ * Reuse the common mainline Shield wiring and project SoC thermal protection.
+ * The external sensor remains unprobed pending alarm-state validation.
+ * Downstream DVFS/cooling tables are deliberately not copied into mainline.
+ */
+#include "darcy-system.dts"
+
+/ {
+	model = "NVIDIA Shield TV 2017 (P2894-0050-a04)";
+	compatible = "nvidia,p2894-0050-a04", "nvidia,darcy", "nvidia,tegra210";
+};
+
+&{/i2c@7000c000} {
+	status = "okay";
+
+	/* Stock's tegra_nct72 label actually describes a TI TMP451. */
+	temperature-sensor@4c {
+		compatible = "ti,tmp451";
+		reg = <0x4c>;
+		vcc-supply = <&max77620_sd3>;
+		/*
+		 * Leave firmware's range/THERM limits untouched until read back.
+		 * lm90 probe is not read-only; range switching changes encoding.
+		 */
+		status = "disabled";
+		#thermal-sensor-cells = <1>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		channel@0 {
+			reg = <0>;
+			label = "board";
+		};
+
+		channel@1 {
+			reg = <1>;
+			label = "external-diode";
+		};
+	};
+};

@@ -1,0 +1,142 @@
+--- a/engines/nvdec.h
++++ b/engines/nvdec.h
+@@ -24,6 +24,7 @@
+ #ifndef NVDEC_H
+ #define NVDEC_H
+ 
++#include <array>
+ #include "../gem.h"
+ #include <va/va_backend.h>
+ #include <linux/kernel.h>
+--- a/gem.h
++++ b/gem.h
+@@ -32,7 +32,7 @@
+ 
+ class DrmDevice {
+ public:
+-    DrmDevice();
++    explicit DrmDevice(int fd);
+     DrmDevice(const DrmDevice &) = delete;
+     ~DrmDevice();
+ 
+--- a/gem.cpp
++++ b/gem.cpp
+@@ -37,11 +37,11 @@
+ #include "uapi_headers/tegra_drm.h"
+ #include "uapi_headers/host1x_uapi.h"
+ 
+-DrmDevice::DrmDevice()
++DrmDevice::DrmDevice(int fd)
+ {
+     _new_api = true;
+ 
+-    _fd = open("/dev/dri/card0", O_RDWR);
++    _fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+     if (_fd == -1) {
+         perror("Failed to open DRM device");
+     }
+--- a/main.cpp
++++ b/main.cpp
+@@ -37,7 +37,8 @@
+ #include "engines/vic.h"
+ 
+ extern "C" {
+-#include <va/va_dricommon.h>
++#include <va/va_drmcommon.h>
++#include <xf86drm.h>
+ }
+ 
+ #define FUNC(name, ...) extern "C" VAStatus tegra_##name(VADriverContextP ctx, ##__VA_ARGS__)
+@@ -588,50 +589,8 @@
+     unsigned short srch, short destx, short desty, unsigned short destw, unsigned short desth,
+     VARectangle *cliprects, unsigned int number_cliprects, unsigned int flags)
+ {
+-    struct dri_drawable *dri_drawable;
+-    union dri_buffer *dri_buffer;
+-
+-    DrmDevice &device = *DRIVER_DATA->drm;
+-
+-    dri_drawable = va_dri_get_drawable(ctx, (Drawable)draw);
+-    dri_buffer = va_dri_get_rendering_buffer(ctx, dri_drawable);
+-
+-    GemBuffer buffer(device);
+-    buffer.openByName(dri_buffer->dri2.name);
+-
+-    if (DRIVER_DATA->vic->open())
+-        return VA_STATUS_ERROR_OPERATION_FAILED;
+-
+-    VicOp op;
+-
+-    VicOp::Surface op_out;
+-    op_out.bo = &buffer;
+-    op_out.width = destw;
+-    op_out.height = desth;
+-    op_out.pitch = dri_buffer->dri2.pitch / 4;
+-    op_out.fourcc = DRM_FORMAT_ARGB8888;
+-    op_out.format = DRM_FORMAT_MOD_LINEAR;
+-
+-    Surface *sf = DRIVER_DATA->objects.surface(surface);
+-    VicOp::Surface op_in;
+-    op_in.bo = DRIVER_DATA->objects.buffer(sf->buffer)->gem.get();
+-    op_in.x = srcx;
+-    op_in.y = srcy;
+-    op_in.width = srcw;
+-    op_in.height = srch;
+-    op_in.pitch = sf->pitch;
+-    op_in.fourcc = DRM_FORMAT_NV12;
+-    op_in.format = DRM_FORMAT_MOD_LINEAR;
+-
+-    op.setClear(0.0, 1.0, 0.0);
+-    op.setOutput(op_out);
+-    op.setSurface(0, op_in);
+-
+-    DRIVER_DATA->vic->run(op);
+-
+-    va_dri_swap_buffer(ctx, dri_drawable);
+-
+-    return VA_STATUS_SUCCESS;
++    // Headless build: presentation is deliberately unsupported.
++    return VA_STATUS_ERROR_UNIMPLEMENTED;
+ }
+ 
+ FUNC(QueryImageFormats, VAImageFormat *format_list, int *num_formats)
+@@ -871,13 +830,23 @@
+ 
+ extern "C" VAStatus __vaDriverInit_1_0(VADriverContextP ctx)
+ {
++    if (!ctx || !ctx->drm_state || !ctx->vtable)
++        return VA_STATUS_ERROR_INVALID_DISPLAY;
++    int fd = static_cast<drm_state *>(ctx->drm_state)->fd;
++    drmVersionPtr version = drmGetVersion(fd);
++    if (!version)
++        return VA_STATUS_ERROR_INVALID_DISPLAY;
++    bool tegra = version->name && !strcmp(version->name, "tegra");
++    drmFreeVersion(version);
++    if (!tegra)
++        return VA_STATUS_ERROR_UNSUPPORTED_ENTRYPOINT;
+     struct VADriverVTable *const vtbl = ctx->vtable;
+ 
+     fprintf(stderr, "\nTegra VIC/NVDEC Driver initializing\n");
+     fprintf(stderr, "WARNING: This driver is very experimental!\n");
+ 
+-    ctx->version_major = 0;
+-    ctx->version_minor = 1;
++    ctx->version_major = VA_MAJOR_VERSION;
++    ctx->version_minor = VA_MINOR_VERSION;
+     ctx->max_profiles = 4;
+     ctx->max_entrypoints = 1;
+     ctx->max_attributes = 1;
+@@ -887,7 +856,12 @@
+     ctx->str_vendor = "Tegra VIC/NVDEC driver";
+ 
+     DriverData *dd = new DriverData;
+-    dd->drm = new DrmDevice;
++    dd->drm = new DrmDevice(static_cast<drm_state *>(ctx->drm_state)->fd);
++    if (dd->drm->fd() < 0) {
++        delete dd->drm;
++        delete dd;
++        return VA_STATUS_ERROR_OPERATION_FAILED;
++    }
+     dd->vic = new VicDevice(*dd->drm);
+     dd->nvdec = new NvdecDevice(*dd->drm);
+ 

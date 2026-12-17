@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+admin=$(cat /etc/shield/admin-user)
+[[ $admin =~ ^[a-z_][a-z0-9_-]{0,31}$ && $admin != root ]] || exit 1
+password_file=/etc/shield/samba-initial-password
+[[ -s $password_file ]] || { echo 'Set the Samba password with sudo smbpasswd -a <admin>.' >&2; exit 1; }
+IFS= read -r password < "$password_file"
+[[ -n $password ]] || exit 1
+# Generate a local SID on this system, never clone a VM/build passdb into images.
+net getlocalsid >/dev/null
+printf '%s\n%s\n' "$password" "$password" | smbpasswd -s -a "$admin"
+install -d -m 700 /var/lib/shield
+touch /var/lib/shield/samba-account.ready
+chmod 600 /var/lib/shield/samba-account.ready
+rm -f "$password_file"

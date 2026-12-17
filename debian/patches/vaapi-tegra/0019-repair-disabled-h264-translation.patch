@@ -1,0 +1,111 @@
+--- a/engines/nvdec.h
++++ b/engines/nvdec.h
+@@ -154 +154 @@
+-    void runH264(void *cfg, NvdecOp &op, std::vector<GemBuffer *> &surfaces);
++    int runH264(void *cfg, NvdecOp &op, std::vector<GemBuffer *> &surfaces);
+--- a/engines/nvdec.cpp
++++ b/engines/nvdec.cpp
+@@ -240,0 +241,4 @@
++    if (num_refs>16 || (num_refs && !refs)) {
++        slots.fill(VA_INVALID_SURFACE);
++        return;
++    }
+@@ -247 +251,2 @@
+-            if (refs[i].picture_id == slots[i]) {
++            if (!(refs[i].flags & VA_PICTURE_H264_INVALID) &&
++                refs[i].picture_id != VA_INVALID_SURFACE && refs[i].picture_id == slots[slot]) {
+@@ -257,6 +262 @@
+-    fprintf(stderr, "cleaning. left: ");
+-    for (size_t slot = 0; slot < slots.size(); slot++) {
+-        if (slots[slot] != VA_INVALID_SURFACE)
+-            fprintf(stderr, "(pic=%d slot=%d) ", slots[slot], slot);
+-    }
+-    fprintf(stderr, "\n");
++
+@@ -265,0 +266 @@
++    if (surface == VA_INVALID_SURFACE) return -1;
+@@ -283 +283,0 @@
+-        printf("Too many references!\n");
+@@ -288 +288 @@
+-void NvdecDevice::runH264(void *cfg, NvdecOp &op, std::vector<GemBuffer *> &surfaces)
++int NvdecDevice::runH264(void *cfg, NvdecOp &op, std::vector<GemBuffer *> &surfaces)
+@@ -291,7 +291,23 @@
+-    nvdec_h264_pic_s* c = (nvdec_h264_pic_s*)cfg;
+-    uint32_t slot;
+-
+-    //_slots.clean(pp.ReferenceFrames, pp.num_ref_frames);
+-    slot = _slots.get(pp.CurrPic.picture_id, true);
+-
+-    memset(c, 0, sizeof(*c));
++    // Host-audited preparation only: the public engine gate still refuses H264.
++    if (!cfg || !op.output().bo || pp.num_ref_frames>16 ||
++        pp.CurrPic.picture_id==VA_INVALID_SURFACE || (pp.CurrPic.flags&VA_PICTURE_H264_INVALID))
++        return -EINVAL;
++    if (pp.bit_depth_luma_minus8 || pp.bit_depth_chroma_minus8 ||
++        pp.seq_fields.bits.chroma_format_idc!=1 || !pp.seq_fields.bits.frame_mbs_only_flag ||
++        pp.seq_fields.bits.mb_adaptive_frame_field_flag || pp.pic_fields.bits.field_pic_flag ||
++        (pp.CurrPic.flags&(VA_PICTURE_H264_TOP_FIELD|VA_PICTURE_H264_BOTTOM_FIELD)))
++        return -EOPNOTSUPP;
++    auto next_slots=_slots;
++    next_slots.clean(pp.ReferenceFrames,pp.num_ref_frames);
++    int slot=next_slots.get(pp.CurrPic.picture_id,true);
++    if (slot<0 || slot>=17) return -ENOSPC;
++    std::array<int,16> ref_slots{};
++    for (unsigned i=0;i<pp.num_ref_frames;++i) {
++        ref_slots[i]=-1;
++        if (pp.ReferenceFrames[i].flags&VA_PICTURE_H264_INVALID) continue;
++        ref_slots[i]=next_slots.get(pp.ReferenceFrames[i].picture_id,false);
++        if (ref_slots[i]<0 || ref_slots[i]==slot || !op.h264().references[i] ||
++            op.h264().references[i]==op.output().bo) return -EINVAL;
++    }
++    nvdec_h264_pic_s pending{};
++    nvdec_h264_pic_s* c=&pending;
+@@ -336 +352 @@
+-    c->direct_8x8_inference_flag = pp.seq_fields.bits.frame_mbs_only_flag;
++    c->direct_8x8_inference_flag = pp.seq_fields.bits.direct_8x8_inference_flag;
+@@ -356,7 +372,5 @@
+-    surfaces.resize(17, op.output().bo);
+-
+-    // surfaces[slot] = op.output().bo;
+-
+-    static int frame = 0;
+-
+-    // fprintf(stderr, "Frame %d: pic=%d slot=%d refs=%d ", frame++, pp.CurrPic.picture_id, slot, pp.num_ref_frames);
++    std::vector<GemBuffer *> prepared;
++    try { prepared.assign(17,nullptr); }
++    catch (const std::bad_alloc &) { return -ENOMEM; }
++    prepared[slot]=op.output().bo;
++
+@@ -393,7 +407 @@
+-        int ref_slot = _slots.get(ref.picture_id, false);
+-        // fprintf(stderr, "%d(pic=%d slot=%d f=0x%x) ", i, ref.picture_id, ref_slot, ref.flags);
+-        if (ref_slot == -1) {
+-            printf("Reference was not decoded yet!\n");
+-            continue;
+-        }
+-
++        const int ref_slot=ref_slots[i];
+@@ -403,12 +411,7 @@
+-        surfaces[ref_slot] = op.h264().references[i];
+-    }
+-
+-    // fprintf(stderr, "\n");
+-
+-    // {
+-    //     char tmp[100];
+-    //     sprintf(tmp, "vapicsetup.%d.bin", frame);
+-    //     FILE *fp = fopen(tmp, "w");
+-    //     fwrite(c, sizeof(*c), 1, fp);
+-    //     fclose(fp);
+-    // }
++        prepared[ref_slot] = op.h264().references[i];
++    }
++
++    std::memcpy(cfg,c,sizeof(*c));
++    _slots=next_slots;
++    surfaces.swap(prepared);
++    return 0;
+@@ -450 +453,2 @@
+-        runH264(c, op, surfaces);
++        err=runH264(c, op, surfaces);
++        if (err) return err;

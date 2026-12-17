@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Runs before journald/local filesystems stop; never requests shutdown or repairs.
+set -euo pipefail
+directory=/var/lib/shield-shutdown
+# Preserve unexpected evidence instead of overwriting a possible filesystem alias.
+if [[ -e $directory/latest.log || -L $directory/latest.log ]]; then
+    [[ -f $directory/latest.log && ! -L $directory/latest.log &&
+       $(stat -c %h "$directory/latest.log") == 1 &&
+       $(stat -c %a "$directory/latest.log") == 600 &&
+       $(stat -c %s "$directory/latest.log") -le 2097152 ]] || {
+        echo 'Refusing to replace anomalous shutdown capture; inspect filesystem offline' >&2
+        exit 1
+    }
+fi
+install -d -m 700 "$directory"
+temporary=$(mktemp "$directory/.capture.XXXXXX")
+trap 'rm -f "$temporary"' EXIT
+{
+    date --iso-8601=seconds
+    cat /proc/sys/kernel/random/boot_id
+    printf '\nKernel command line\n'
+    cat /proc/cmdline
+    printf '\nMounts before filesystem teardown\n'
+    cat /proc/mounts
+    printf '\nFinal available journal records before journald stops\n'
+    timeout 8 journalctl -b --no-pager -n 200 || true
+# Drain the producer after the cap to avoid SIGPIPE under pipefail.
+} | { head -c 2097152; cat > /dev/null; } > "$temporary"
+chmod 600 "$temporary"
+mv -f "$temporary" "$directory/latest.log"
+python3 /usr/local/lib/shield/fsync_evidence.py "$directory" latest.log
+printf '<0>Shield pre-shutdown evidence saved; filesystem teardown has not completed yet\n' > /dev/kmsg

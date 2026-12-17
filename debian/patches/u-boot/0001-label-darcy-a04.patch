@@ -1,0 +1,11 @@
+--- a/arch/arm/dts/tegra210-p2894.dts
++++ b/arch/arm/dts/tegra210-p2894.dts
+@@ -11,7 +11,7 @@
+ 
+ / {
+ 	model = "NVIDIA SHIELD TV 2017";
+-	compatible = "nvidia,p2894-0050-a08", "nvidia,darcy", "nvidia,tegra210";
++	compatible = "nvidia,p2894-0050-a04", "nvidia,darcy", "nvidia,tegra210";
+ 
+ 	chosen {
+ 		stdout-path = &uarta;

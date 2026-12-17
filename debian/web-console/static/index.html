@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shield console</title><link rel="stylesheet" href="/style.css">
+<script src="/ghostty-web.js" defer></script><script src="/app.js" defer></script></head>
+<body><header><div><small>DEBIAN · SHIELD TV</small><h1>System console</h1></div><span id="connection" role="status">Sign in to connect</span></header>
+<main><form id="login"><h2>Welcome back</h2><p>Use the console account configured for this Shield.</p>
+<label>Username<input name="username" autocomplete="username" value="shield" required></label>
+<label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+<button>Sign in</button><p id="error" role="alert"></p></form>
+<section id="dashboard" hidden><div id="summary" class="cards" aria-live="polite"></div>
+<section class="shell"><div class="toolbar"><h2>Terminal <small id="shell-user"></small></h2><div><a href="/api/journal" download>Download boot log</a><a href="/api/journal?boot=previous" download>Previous boot log</a><a href="/api/kernel" download>Early kernel log</a><button id="reconnect">Reconnect</button><button id="logout">Sign out</button></div></div>
+<div id="terminal" aria-label="Interactive system terminal"></div><p class="hint">Runs as your console user. Use sudo when needed. Disconnecting closes this shell.</p></section>
+<div class="details"><section><h2>Network</h2><pre id="network"></pre></section><section><h2>Services</h2><pre id="services"></pre></section></div>
+<section class="media-panel"><h2>Connections and addresses</h2><pre id="clients">Checking current connections…</pre><p class="hint">TCP connections do not prove a user has authenticated.</p></section>
+<section class="media-panel"><h2>Media drive · /srv/media</h2><pre id="media-storage">Checking media filesystem…</pre></section>
+<section class="media-panel" id="media-upload"><h2>Media upload</h2>
+<p id="upload-path" class="upload-path">Media library</p>
+<div class="upload-controls">
+<label for="upload-folder">Destination <select id="upload-folder" disabled><option value="">Open a folder…</option></select></label>
+<button id="upload-up" type="button" disabled>Up one level</button>
+<button id="upload-choose" type="button" disabled>Choose files</button>
+<input id="upload-files" type="file" multiple hidden>
+</div>
+<form id="upload-new-folder" class="upload-controls">
+<label for="upload-folder-name">Folder name <input id="upload-folder-name" maxlength="255" required disabled></label>
+<button id="upload-create" disabled>New folder</button>
+</form>
+<p id="upload-status" role="status">Checking the media drive…</p>
+<ul id="upload-queue" class="upload-queue" aria-label="Upload queue"></ul>
+</section>
+</section>
+</main><footer>Ghostty terminal · Local system diagnostics</footer></body></html>

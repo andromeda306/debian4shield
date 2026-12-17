@@ -1,0 +1,16 @@
+// NVDEC/VIC only. Both coupled PMC/NVJPG fixes are required in the source tree.
+// Leave 3D and display isolated; tegra_drm is available for manual Host1x tests.
+#include "darcy-a04-headless.dts"
+
+/ {
+    chosen {
+        bootargs = "earlycon=uart8250,mmio32,0x70006000 console=ttyS0,115200n8 console=tty0 fbcon=font:TER16x32 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=10 printk.devkmsg=on cfg80211.ieee80211_regdom=@WIFI_COUNTRY@ root=@SYSTEM_ROOT@ rootwait=90 ro module_blacklist=nouveau,lm90 modprobe.blacklist=tegra_drm systemd.mask=jellyfin.service";
+    };
+};
+
+&{/host1x@50000000/dc@54200000} { status = "disabled"; };
+&{/host1x@50000000/dc@54240000} { status = "disabled"; };
+&{/host1x@50000000/nvdec@54480000} { status = "okay"; };
+&{/host1x@50000000/vic@54340000} { status = "okay"; };
+&{/host1x@50000000/nvjpg@54380000} { status = "disabled"; };
+&{/host1x@50000000/nvenc@544c0000} { status = "disabled"; };

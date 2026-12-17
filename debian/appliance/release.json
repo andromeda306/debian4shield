@@ -1,0 +1,243 @@
+{
+  "schema": 1,
+  "product": "debian-shield",
+  "version": "0.1.0~dev1",
+  "suite": "trixie",
+  "architecture": "arm64",
+  "board": "nvidia,p2894-0050-a04",
+  "kernel": "7.3.3-shield-vic-test",
+  "source_date_epoch": 0,
+  "packages": {
+    "shield-platform": {
+      "depends": [
+        "bash",
+        "python3",
+        "libc6",
+        "systemd",
+        "openssh-server",
+        "util-linux",
+        "e2fsprogs",
+        "logrotate"
+      ],
+      "files": [
+        {
+          "source": "debian/overlay/usr/lib/systemd/system/getty@tty1.service.d/20-shield-boot-log.conf",
+          "destination": "usr/lib/systemd/system/getty@tty1.service.d/20-shield-boot-log.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/apt/apt.conf.d/80-shield-minimal",
+          "destination": "etc/apt/apt.conf.d/80-shield-minimal",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/security/limits.d/20-shield-core.conf",
+          "destination": "etc/security/limits.d/20-shield-core.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/ssh/sshd_config.d/10-shield.conf",
+          "destination": "etc/ssh/sshd_config.d/10-shield.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/coredump.conf.d/20-shield.conf",
+          "destination": "etc/systemd/coredump.conf.d/20-shield.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/journald.conf.d/10-bounded.conf",
+          "destination": "etc/systemd/journald.conf.d/10-bounded.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/journald.conf.d/zz-shield-no-forward.conf",
+          "destination": "etc/systemd/journald.conf.d/zz-shield-no-forward.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/network/20-wired.network",
+          "destination": "etc/systemd/network/20-wired.network",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/jellyfin.service.d/10-restart.conf",
+          "destination": "usr/lib/systemd/system/jellyfin.service.d/10-restart.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/jellyfin.service.d/15-small-pages.conf",
+          "destination": "usr/lib/systemd/system/jellyfin.service.d/15-small-pages.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/jellyfin.service.d/20-resources.conf",
+          "destination": "usr/lib/systemd/system/jellyfin.service.d/20-resources.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/logrotate.timer.d/20-shield.conf",
+          "destination": "usr/lib/systemd/system/logrotate.timer.d/20-shield.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-capture-boot.service",
+          "destination": "usr/lib/systemd/system/shield-capture-boot.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-provision-ssh.service",
+          "destination": "usr/lib/systemd/system/shield-provision-ssh.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-samba-account.service",
+          "destination": "usr/lib/systemd/system/shield-samba-account.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-ssh-host-keys.service",
+          "destination": "usr/lib/systemd/system/shield-ssh-host-keys.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-storage-guard.service",
+          "destination": "usr/lib/systemd/system/shield-storage-guard.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/shield-storage-guard.timer",
+          "destination": "usr/lib/systemd/system/shield-storage-guard.timer",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/smbd.service.d/20-shield-media.conf",
+          "destination": "usr/lib/systemd/system/smbd.service.d/20-shield-media.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/ssh.service.d/10-host-keys.conf",
+          "destination": "usr/lib/systemd/system/ssh.service.d/10-host-keys.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/systemd-journald.service.d/20-shield-small-pages.conf",
+          "destination": "usr/lib/systemd/system/systemd-journald.service.d/20-shield-small-pages.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/systemd-networkd-wait-online.service.d/20-shield-any-link.conf",
+          "destination": "usr/lib/systemd/system/systemd-networkd-wait-online.service.d/20-shield-any-link.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system/tmp.mount.d/20-shield-size.conf",
+          "destination": "usr/lib/systemd/system/tmp.mount.d/20-shield-size.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system.conf.d/10-watchdog.conf",
+          "destination": "etc/systemd/system.conf.d/10-watchdog.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/systemd/system.conf.d/20-resources.conf",
+          "destination": "etc/systemd/system.conf.d/20-resources.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/etc/tmpfiles.d/tmp.conf",
+          "destination": "etc/tmpfiles.d/tmp.conf",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/lib/shield/fsync_evidence.py",
+          "destination": "usr/lib/shield/fsync_evidence.py",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/lib/shield/media_storage.py",
+          "destination": "usr/lib/shield/media_storage.py",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-capture-boot",
+          "destination": "usr/sbin/shield-capture-boot",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-configure-media",
+          "destination": "usr/sbin/shield-configure-media",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-media-check",
+          "destination": "usr/sbin/shield-media-check",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-provision-ssh",
+          "destination": "usr/sbin/shield-provision-ssh",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-samba-account",
+          "destination": "usr/sbin/shield-samba-account",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/overlay/usr/local/sbin/shield-storage-guard",
+          "destination": "usr/sbin/shield-storage-guard",
+          "relocate_text": true
+        },
+        {
+          "source": "rootfs/etc/systemd/system/darcy-thermal-guard.service",
+          "destination": "usr/lib/systemd/system/darcy-thermal-guard.service",
+          "relocate_text": true
+        },
+        {
+          "source": "rootfs/usr/local/sbin/darcy-thermal-guard",
+          "destination": "usr/sbin/darcy-thermal-guard",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/shutdown/shield-shutdown-capture",
+          "destination": "usr/sbin/shield-shutdown-capture",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/shutdown/shield-shutdown-capture.service",
+          "destination": "usr/lib/systemd/system/shield-shutdown-capture.service",
+          "relocate_text": true
+        },
+        {
+          "source": "debian/shutdown/90-shield-shutdown-marker",
+          "destination": "usr/lib/systemd/system-shutdown/90-shield-shutdown-marker",
+          "relocate_text": true
+        }
+      ]
+    },
+    "shield-appliance": {
+      "depends": [
+        "shield-platform (= 0.1.0~dev1)"
+      ]
+    }
+  },
+  "not_yet_package_owned": [
+    "web console and locked dependency closure",
+    "HEVC addon and private libraries",
+    "kernel/modules/firmware pairing",
+    "vendor-config merge transformations",
+    "device first-boot provisioning"
+  ],
+  "image_build_blockers": [
+    "dated factory archive dependency",
+    "complete signed upstream package closure not yet declared",
+    "legacy overlay adoption and systemd activation pending"
+  ],
+  "excluded_vendor_owned_paths": [
+    "/etc/apt/sources.list.d/debian.sources",
+    "/etc/logrotate.d/apt",
+    "/etc/logrotate.d/dpkg"
+  ]
+}

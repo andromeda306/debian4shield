@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Terminal-first diagnostic. External TMP451 is deliberately left unprobed. */
+#include "darcy-a04-debug.dts"
+
+/ {
+	chosen {
+		bootargs = "earlycon=uart8250,mmio32,0x70006000 console=ttyS0,115200n8 console=tty0 fbcon=font:TER16x32 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=10 printk.devkmsg=on cfg80211.ieee80211_regdom=@WIFI_COUNTRY@ root=@SYSTEM_ROOT@ rootwait=90 rw module_blacklist=nouveau,tegra_drm,lm90 loglevel=7 ignore_loglevel systemd.show_status=1 systemd.debug_shell=tty9 systemd.mask=jellyfin.service";
+	};
+};
+
+/*
+ * Stock disables GPIO power keys in recovery; mainline ignores that vendor
+ * flag. Isolate possible unsolicited KEY_POWER events during diagnosis.
+ * USB keyboard input, fan control and SoC thermal protection are unaffected.
+ */
+&{/gpio-keys} {
+	status = "disabled";
+};

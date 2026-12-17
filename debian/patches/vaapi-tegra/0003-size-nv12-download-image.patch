@@ -1,0 +1,42 @@
+Subject: EXPERIMENTAL: size NV12 images from padded pitch and plane offsets
+
+width*height*3 does not cover the advertised padded NV12 plane layout at
+small widths/non-aligned heights. Invalid sizes must fail before allocation.
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -24,6 +24,7 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstring>
++#include "decoder-nv12-layout.h"
+ 
+ #include <libdrm/drm_fourcc.h>
+ #include <linux/kernel.h>
+@@ -606,18 +607,22 @@
+ 
+ FUNC(CreateImage, VAImageFormat *format, int width, int height, VAImage *image_data)
+ {
++    ShieldNv12Layout layout;
++    if (width <= 0 || height <= 0 || !shield_nv12_layout(width, height, layout))
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++
+     Image *image = DRIVER_DATA->objects.createImage(&image_data->image_id);
+     Buffer *buffer = DRIVER_DATA->objects.createBuffer(&image_data->buf);
+ 
+     image_data->format = *format;
+     image_data->width = width;
+     image_data->height = height;
+-    image_data->data_size = width * height * 3;
++    image_data->data_size = layout.bytes;
+     image_data->num_planes = 2;
+-    image_data->pitches[0] = __ALIGN_KERNEL(width, 256);
+-    image_data->pitches[1] = __ALIGN_KERNEL(width, 256);
++    image_data->pitches[0] = layout.pitch;
++    image_data->pitches[1] = layout.pitch;
+     image_data->offsets[0] = 0;
+-    image_data->offsets[1] = image_data->pitches[0] * __ALIGN_KERNEL(height, 16);
++    image_data->offsets[1] = layout.chroma_offset;
+     image_data->num_palette_entries = 0;
+     image_data->entry_bytes = 0;
+ 

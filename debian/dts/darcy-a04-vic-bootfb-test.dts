@@ -1,0 +1,9 @@
+// Experimental boot-framebuffer preservation; no native KMS/hotplug guarantee.
+// The server disables both DCs, but leaves the SOR clients inherited/enabled.
+// sor_probe reparents the bootloader's output clock and resumes/resets SOR.
+// Keep those unused clients from disturbing firmware scanout while retaining
+// the reviewed NVDEC/VIC kernel, clocks, PMIC and external root configuration.
+#include "darcy-a04-vic-server.dts"
+
+&{/host1x@50000000/sor@54540000} { status = "disabled"; };
+&{/host1x@50000000/sor@54580000} { status = "disabled"; };

@@ -1,0 +1,31 @@
+[Unit]
+Description=Shield system information and Ghostty web terminal
+After=network.target
+ConditionPathExists=/etc/shield/web-console.env
+
+[Service]
+Type=simple
+User=@ADMIN@
+SupplementaryGroups=systemd-journal
+EnvironmentFile=/etc/shield/web-console.env
+Environment=PYTHONPATH=/usr/local/lib/shield-web-console/python
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONFAULTHANDLER=1
+WorkingDirectory=/home/@ADMIN@
+ExecStart=/usr/bin/python3 /usr/local/lib/shield-web-console/server.py
+Restart=on-failure
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=5
+UMask=0077
+# Includes terminal children; protect the 3 GiB host from runaway sessions.
+MemoryHigh=256M
+MemoryMax=512M
+MemorySwapMax=0
+TasksMax=128
+LimitCORE=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=200
+
+[Install]
+WantedBy=multi-user.target

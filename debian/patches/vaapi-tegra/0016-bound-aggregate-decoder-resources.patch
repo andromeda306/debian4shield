@@ -1,0 +1,77 @@
+--- a/gem.h
++++ b/gem.h
+@@ -29,0 +30 @@
++#include "decoder-resource-budget.h"
+@@ -76,0 +78 @@
++    ShieldBudgetLease _budget;
+--- a/gem.cpp
++++ b/gem.cpp
+@@ -24,0 +25 @@
++#include <cerrno>
+@@ -175 +176 @@
+-: _dev(dev), _valid(false), _handle(0), _map(nullptr)
++: _dev(dev), _valid(false), _handle(0), _size(0), _map(nullptr)
+@@ -180,0 +182 @@
++    bool released = true;
+@@ -185 +187,2 @@
+-        _dev.ioctl(DRM_IOCTL_TEGRA_CHANNEL_UNMAP, &channel_unmap_args);
++        if (_dev.ioctl(DRM_IOCTL_TEGRA_CHANNEL_UNMAP, &channel_unmap_args))
++            released = false;
+@@ -189 +192 @@
+-        munmap(_map, _size);
++        if (munmap(_map, _size)) released = false;
+@@ -198,2 +201,3 @@
+-        _dev.ioctl(DRM_IOCTL_GEM_CLOSE, &close_args);
+-    }
++        if (_dev.ioctl(DRM_IOCTL_GEM_CLOSE, &close_args)) released = false;
++    }
++    if (!released) _budget.quarantine();
+@@ -226,0 +231,6 @@
++    if (_valid) return -EINVAL;
++    const long page = sysconf(_SC_PAGESIZE);
++    uint64_t charged;
++    if (page <= 0 || !shield_page_charge(bytes, page, charged)) return -EINVAL;
++    ShieldBudgetLease reservation;
++    if (!reservation.acquire(shield_gem_budget(), charged)) return -ENOMEM;
+@@ -241,0 +252 @@
++    _budget = std::move(reservation);
+@@ -248,17 +259,3 @@
+-    struct drm_gem_open open_args;
+-    int err;
+-
+-    memset(&open_args, 0, sizeof(open_args));
+-    open_args.name = name;
+-    err = _dev.ioctl(DRM_IOCTL_GEM_OPEN, &open_args);
+-    if (err == -1) {
+-        perror("GEM open failed");
+-        return err;
+-    }
+-
+-    _handle = open_args.handle;
+-    _size = open_args.size;
+-
+-    _valid = true;
+-
+-    return 0;
++    // No external imports are supported. An unknown-size legacy import must
++    // not bypass the pre-allocation accounting contract.
++    return -EOPNOTSUPP;
+--- a/buffer.h
++++ b/buffer.h
+@@ -46,0 +47 @@
++    ShieldBudgetLease payload_budget;
+--- a/context.h
++++ b/context.h
+@@ -35,0 +36,4 @@
++        Context() {
++            if (!context_budget.acquire(shield_context_budget(), 1)) throw std::bad_alloc();
++        }
++        ShieldBudgetLease context_budget;
+--- a/main.cpp
++++ b/main.cpp
+@@ -332,0 +333,3 @@
++    ShieldBudgetLease payload_budget;
++    if (!payload_budget.acquire(shield_payload_budget(), bytes))
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
+@@ -353,0 +357 @@
++    buffer->payload_budget = std::move(payload_budget);

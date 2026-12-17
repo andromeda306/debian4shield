@@ -1,0 +1,7 @@
+# Shield HDMI console defaults. Edit with dpkg-reconfigure console-setup.
+ACTIVE_CONSOLES="/dev/tty[1-6]"
+CHARMAP="UTF-8"
+CODESET="Lat2"
+FONTFACE="Terminus"
+FONTSIZE="12x24"
+VIDEOMODE=""

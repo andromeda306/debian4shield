@@ -1,0 +1,237 @@
+Subject: experimental: bound and unwind NV12 surface allocation
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -21,11 +21,13 @@
+  * DEALINGS IN THE SOFTWARE.
+  */
+ 
++#include <algorithm>
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstring>
+ #include "decoder-nv12-layout.h"
+ #include "decoder-buffer-bounds.h"
++#include "decoder-surface-bounds.h"
+ #include <new>
+ 
+ #include <libdrm/drm_fourcc.h>
+@@ -164,43 +166,65 @@
+     return VA_STATUS_ERROR_UNIMPLEMENTED;
+ }
+ 
+-/* TODO destroy already created surfaces on error */
+ FUNC(CreateSurfaces2, unsigned int format, unsigned int width, unsigned int height,
+     VASurfaceID *surfaces, unsigned int num_surfaces, VASurfaceAttrib *attrib_list,
+     unsigned int num_attribs)
+ {
+-    int i, err;
+-    unsigned padded_height = __ALIGN_KERNEL(height, 16);
+-
+-    for (i = 0; i < (int)num_surfaces; ++i) {
+-        int pitch = __ALIGN_KERNEL(width, 256);
+-
+-        Surface *surface = DRIVER_DATA->objects.createSurface(&surfaces[i]);
+-        surface->width = width;
+-        surface->height = height;
+-        surface->pitch = pitch;
+-
+-        size_t size = (pitch * padded_height) + (pitch * padded_height / 2);
+-
+-        auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
+-        err = gem->allocate(size);
+-        if (err)
+-            return VA_STATUS_ERROR_ALLOCATION_FAILED;
+-
+-        Buffer *buffer = DRIVER_DATA->objects.createBuffer(&surface->buffer);
+-        buffer->has_gem = true;
+-        buffer->type = VABufferTypeMax;
+-        buffer->gem = std::move(gem);
+-
+-        switch (format) {
+-        case VA_RT_FORMAT_YUV420:
++    ShieldNv12Layout layout{};
++    if (format != VA_RT_FORMAT_YUV420)
++        return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
++    if (!surfaces || !shield_decoder_surface_layout(width, height, num_surfaces, layout) ||
++        num_attribs > 32 || (num_attribs && !attrib_list))
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    for (unsigned i = 0; i < num_attribs; ++i) {
++        const auto &attr = attrib_list[i];
++        if (attr.value.type != VAGenericValueTypeInteger)
++            return VA_STATUS_ERROR_ATTR_NOT_SUPPORTED;
++        switch (attr.type) {
++        case VASurfaceAttribPixelFormat:
++            if (attr.value.value.i != VA_FOURCC_NV12)
++                return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
++            break;
++        case VASurfaceAttribMemoryType:
++            if (attr.value.value.i != VA_SURFACE_ATTRIB_MEM_TYPE_VA)
++                return VA_STATUS_ERROR_UNSUPPORTED_MEMORY_TYPE;
++            break;
++        case VASurfaceAttribUsageHint:
++            break; // A hint does not alter our internal allocation format.
++        default:
++            return VA_STATUS_ERROR_ATTR_NOT_SUPPORTED;
++        }
++    }
++    std::vector<VASurfaceID> created;
++    auto rollback = [&]() {
++        for (auto id : created)
++            DRIVER_DATA->objects.destroySurface(id);
++    };
++    try {
++        created.reserve(num_surfaces);
++        for (unsigned i = 0; i < num_surfaces; ++i) {
++            auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
++            if (gem->allocate(layout.bytes)) {
++                rollback();
++                return VA_STATUS_ERROR_ALLOCATION_FAILED;
++            }
++            VASurfaceID id;
++            Surface *surface = DRIVER_DATA->objects.createSurface(&id);
++            created.push_back(id);
++            Buffer *buffer = DRIVER_DATA->objects.createBuffer(&surface->buffer);
++            surface->width = width;
++            surface->height = height;
++            surface->pitch = layout.pitch;
+             surface->format = VA_FOURCC_NV12;
+-            break;
+-        default:
+-            return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+-        }
+-    }
+-
++            buffer->has_gem = true;
++            buffer->type = VABufferTypeMax;
++            buffer->gem = std::move(gem);
++        }
++    } catch (const std::bad_alloc &) {
++        rollback();
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
++    }
++    std::copy(created.begin(), created.end(), surfaces);
+     return VA_STATUS_SUCCESS;
+ }
+ 
+@@ -253,6 +277,18 @@
+ 
+ FUNC(DestroySurfaces, VASurfaceID *surface_list, int num_surfaces)
+ {
++    if (!surface_list || num_surfaces <= 0 || num_surfaces > 64)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    // Validate the complete list before destroying anything.
++    for (int i = 0; i < num_surfaces; ++i) {
++        if (!DRIVER_DATA->objects.surface(surface_list[i]))
++            return VA_STATUS_ERROR_INVALID_SURFACE;
++        for (int j = 0; j < i; ++j)
++            if (surface_list[j] == surface_list[i])
++                return VA_STATUS_ERROR_INVALID_PARAMETER;
++    }
++    for (int i = 0; i < num_surfaces; ++i)
++        DRIVER_DATA->objects.destroySurface(surface_list[i]);
+     return VA_STATUS_SUCCESS;
+ }
+ 
+--- a/objects.h
++++ b/objects.h
+@@ -53,7 +53,7 @@
+     uint16_t height;
+     uint16_t pitch;
+     int format;
+-    VABufferID buffer;
++    VABufferID buffer = 0;
+ };
+ 
+ class Objects
+@@ -63,6 +63,7 @@
+ 
+     Surface *createSurface(VASurfaceID *id);
+     Surface *surface(VASurfaceID id);
++    void destroySurface(VASurfaceID id);
+ 
+     Buffer *createBuffer(VABufferID *id);
+     Buffer *buffer(VABufferID id);
+--- a/objects.cpp
++++ b/objects.cpp
+@@ -37,11 +37,11 @@
+ 
+ Surface * Objects::createSurface(VASurfaceID* id)
+ {
+-    Surface *surface = new Surface;
++    auto surface = std::make_unique<Surface>();
+ 
+-    *id = addGeneric(surface);
++    *id = addGeneric(surface.get());
+ 
+-    return surface;
++    return surface.release();
+ }
+ 
+ Surface * Objects::surface(VASurfaceID id)
+@@ -51,11 +51,11 @@
+ 
+ Buffer* Objects::createBuffer(VABufferID* id)
+ {
+-    Buffer *buffer = new Buffer;
++    auto buffer = std::make_unique<Buffer>();
+ 
+-    *id = addGeneric(buffer);
++    *id = addGeneric(buffer.get());
+ 
+-    return buffer;
++    return buffer.release();
+ }
+ 
+ Buffer * Objects::buffer(VABufferID id)
+@@ -65,11 +65,11 @@
+ 
+ Context* Objects::createContext(VAContextID* id)
+ {
+-    Context *context = new Context;
++    auto context = std::make_unique<Context>();
+ 
+-    *id = addGeneric(context);
++    *id = addGeneric(context.get());
+ 
+-    return context;
++    return context.release();
+ }
+ 
+ Context * Objects::context(VAContextID id)
+@@ -79,11 +79,11 @@
+ 
+ Image* Objects::createImage(VAImageID* id)
+ {
+-    Image *image = new Image;
++    auto image = std::make_unique<Image>();
+ 
+-    *id = addGeneric(image);
++    *id = addGeneric(image.get());
+ 
+-    return image;
++    return image.release();
+ }
+ 
+ Image * Objects::image(VAImageID id)
+@@ -131,3 +131,20 @@
+     delete image;
+     _objects[id-1] = nullptr;
+ }
++
++void Objects::destroySurface(VASurfaceID id)
++{
++    std::lock_guard<std::mutex> guard(_lock);
++    if (id == 0 || id > _objects.size())
++        return;
++    Surface *surface = dynamic_cast<Surface *>(_objects[id-1]);
++    if (!surface)
++        return;
++    VABufferID buffer_id = surface->buffer;
++    if (buffer_id && buffer_id <= _objects.size()) {
++        delete _objects[buffer_id-1];
++        _objects[buffer_id-1] = nullptr;
++    }
++    delete surface;
++    _objects[id-1] = nullptr;
++}

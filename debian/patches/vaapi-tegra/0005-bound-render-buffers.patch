@@ -1,0 +1,213 @@
+Subject: EXPERIMENTAL: bound buffers and reject unsupported slice submissions
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -25,6 +25,8 @@
+ #include <cstdio>
+ #include <cstring>
+ #include "decoder-nv12-layout.h"
++#include "decoder-buffer-bounds.h"
++#include <new>
+ 
+ #include <libdrm/drm_fourcc.h>
+ #include <linux/kernel.h>
+@@ -257,6 +259,8 @@
+ FUNC(CreateContext, VAConfigID config_id, int picture_width, int picture_height, int flag,
+     VASurfaceID *render_targets, int num_render_targets, VAContextID *context_id)
+ {
++    if (!context_id || (config_id != CONFIG_MPEG2 && config_id != CONFIG_H264))
++        return VA_STATUS_ERROR_INVALID_CONFIG;
+     Context *context = DRIVER_DATA->objects.createContext(context_id);
+     if (!context)
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+@@ -277,16 +281,27 @@
+ FUNC(CreateBuffer, VAContextID context, VABufferType type, unsigned int size,
+     unsigned int num_elements, void *data, VABufferID *buf_id)
+ {
++    size_t bytes;
++    if (!buf_id || !shield_decoder_buffer_bytes(size, num_elements, bytes))
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    std::vector<uint8_t> storage;
++    try {
++        storage.resize(bytes);
++    } catch (const std::bad_alloc &) {
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
++    }
+     Buffer *buffer = DRIVER_DATA->objects.createBuffer(buf_id);
+     if (!buffer)
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+ 
+     buffer->type = type;
+     buffer->has_gem = false;
+-    buffer->data.resize(size * num_elements);
++    buffer->element_size = size;
++    buffer->num_elements = num_elements;
++    buffer->data = std::move(storage);
+ 
+     if (data)
+-        memcpy(buffer->data.data(), data, size * num_elements);
++        memcpy(buffer->data.data(), data, bytes);
+ 
+     return VA_STATUS_SUCCESS;
+ }
+@@ -339,6 +354,11 @@
+         return VA_STATUS_ERROR_INVALID_SURFACE;
+ 
+     Buffer *surf_buffer = DRIVER_DATA->objects.buffer(surface->buffer);
++    if (!surf_buffer || !surf_buffer->gem)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++    context->picture_started = true;
++    context->picture_ready = false;
++    context->picture_parameters_seen = false;
+ 
+     NvdecOp::Surface output_surface;
+     output_surface.bo = surf_buffer->gem.get();
+@@ -377,6 +397,69 @@
+     if (!context)
+         return VA_STATUS_ERROR_INVALID_CONTEXT;
+ 
++    if (!context->picture_started)
++        return VA_STATUS_ERROR_INVALID_CONTEXT;
++    context->picture_ready = false;
++
++    // Reject unsupported layouts and malformed buffers before any GEM map or
++    // allocation. This prototype supports one complete slice per parameter/data
++    // pair and one slice-bearing RenderPicture batch per BeginPicture.
++    if (!buffers || num_buffers <= 0 || num_buffers > 4096)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    if (context->op.codec() != NvdecCodec::MPEG2 && context->op.codec() != NvdecCodec::H264)
++        return VA_STATUS_ERROR_UNSUPPORTED_PROFILE;
++    bool pending_slice = false;
++    VASliceParameterBufferBase checked_slice = {};
++    uint64_t checked_bytes = 16;
++    for (int index = 0; index < num_buffers; ++index) {
++        Buffer *buffer = DRIVER_DATA->objects.buffer(buffers[index]);
++        if (!buffer || buffer->has_gem)
++            return VA_STATUS_ERROR_INVALID_BUFFER;
++        size_t required = 0;
++        switch (buffer->type) {
++        case VAPictureParameterBufferType:
++            required = context->op.codec() == NvdecCodec::MPEG2 ?
++                sizeof(VAPictureParameterBufferMPEG2) : sizeof(VAPictureParameterBufferH264);
++            break;
++        case VAIQMatrixBufferType:
++            required = context->op.codec() == NvdecCodec::MPEG2 ?
++                sizeof(VAIQMatrixBufferMPEG2) : sizeof(VAIQMatrixBufferH264);
++            break;
++        case VASliceParameterBufferType:
++            required = context->op.codec() == NvdecCodec::MPEG2 ?
++                sizeof(VASliceParameterBufferMPEG2) : sizeof(VASliceParameterBufferH264);
++            break;
++        case VASliceDataBufferType:
++            if (!pending_slice || !shield_decoder_slice_range(checked_slice.slice_data_offset,
++                    checked_slice.slice_data_size, buffer->data.size()))
++                return VA_STATUS_ERROR_INVALID_BUFFER;
++            pending_slice = false;
++            break;
++        default:
++            return VA_STATUS_ERROR_UNSUPPORTED_BUFFERTYPE;
++        }
++        if (required) {
++            if (buffer->data.size() < required)
++                return VA_STATUS_ERROR_INVALID_BUFFER;
++            if (buffer->num_elements != 1 || buffer->element_size != required)
++                return VA_STATUS_ERROR_UNIMPLEMENTED;
++        }
++        if (buffer->type == VASliceParameterBufferType) {
++            if (pending_slice || context->num_slices)
++                return VA_STATUS_ERROR_UNIMPLEMENTED;
++            memcpy(&checked_slice, buffer->data.data(), sizeof(checked_slice));
++            if (checked_slice.slice_data_flag != VA_SLICE_DATA_FLAG_ALL)
++                return VA_STATUS_ERROR_UNIMPLEMENTED;
++            checked_bytes += uint64_t(checked_slice.slice_data_size) +
++                (context->op.codec() == NvdecCodec::H264 ? 3 : 0);
++            if (checked_bytes > SHIELD_DECODER_MAX_BUFFER)
++                return VA_STATUS_ERROR_INVALID_PARAMETER;
++            pending_slice = true;
++        }
++    }
++    if (pending_slice)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++
+     uint32_t total_slice_size;
+ 
+     if (context->op.codec() == NvdecCodec::MPEG2)
+@@ -427,7 +510,10 @@
+             context->slice_data = std::move(gem);
+         }
+ 
+-        memset(context->slice_data->map(), 0, context->slice_data->size());
++        void *slice_map = context->slice_data->map();
++        if (!slice_map)
++            return VA_STATUS_ERROR_OPERATION_FAILED;
++        memset(slice_map, 0, context->slice_data->size());
+ 
+         if (!context->slice_data_offsets.get() ||
+             context->slice_data_offsets->size() < num_slices * 4) {
+@@ -443,7 +529,10 @@
+             context->slice_data_offsets = std::move(gem);
+         }
+ 
+-        memset(context->slice_data_offsets->map(), 0, context->slice_data_offsets->size());
++        void *offset_map = context->slice_data_offsets->map();
++        if (!offset_map)
++            return VA_STATUS_ERROR_OPERATION_FAILED;
++        memset(offset_map, 0, context->slice_data_offsets->size());
+     }
+ 
+     uint32_t current_slice_data_offset = 0;
+@@ -487,6 +576,7 @@
+             }
+             }
+ 
++            context->picture_parameters_seen = true;
+             break;
+         }
+         case VAIQMatrixBufferType:
+@@ -552,6 +642,8 @@
+         *(offs_ptr + current_slice_idx) = current_slice_data_offset;
+     }
+ 
++    context->picture_ready = context->num_slices && context->slice_data &&
++        context->slice_data_offsets && context->picture_parameters_seen;
+     return VA_STATUS_SUCCESS;
+ }
+ 
+@@ -560,6 +652,11 @@
+     Context *context = DRIVER_DATA->objects.context(context_id);
+     if (!context)
+         return VA_STATUS_ERROR_INVALID_CONTEXT;
++
++    if (!context->picture_started || !context->picture_ready)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    context->picture_started = false;
++    context->picture_ready = false;
+ 
+     if (DRIVER_DATA->nvdec->open())
+         return VA_STATUS_ERROR_OPERATION_FAILED;
+--- a/buffer.h
++++ b/buffer.h
+@@ -36,6 +36,8 @@
+     }
+ 
+     VABufferType type;
++    uint32_t element_size = 0;
++    uint32_t num_elements = 0;
+ 
+     bool has_gem;
+     std::unique_ptr<GemBuffer> gem;
+--- a/context.h
++++ b/context.h
+@@ -36,7 +36,10 @@
+         NvdecOp op;
+         std::unique_ptr<GemBuffer> slice_data;
+         std::unique_ptr<GemBuffer> slice_data_offsets;
+-        uint32_t num_slices, total_slice_size;
++        uint32_t num_slices = 0, total_slice_size = 0;
++        bool picture_started = false;
++        bool picture_ready = false;
++        bool picture_parameters_seen = false;
+ };
+ 
+ #endif
+\ No newline at end of file

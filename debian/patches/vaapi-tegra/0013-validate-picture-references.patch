@@ -1,0 +1,54 @@
+Subject: experimental: preflight reference count, geometry and storage
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -474,6 +474,19 @@
+     bool pending_slice = false;
+     VASliceParameterBufferBase checked_slice = {};
+     uint64_t checked_bytes = 16;
++    auto compatible_reference = [&](VASurfaceID id) {
++        if (id == VA_INVALID_SURFACE) return true;
++        Surface *reference = DRIVER_DATA->objects.surface(id);
++        const auto &output = context->op.output();
++        if (!reference || reference->width != output.width || reference->height != output.height ||
++            reference->pitch != output.pitch || reference->format != VA_FOURCC_NV12)
++            return false;
++        Buffer *storage = DRIVER_DATA->objects.buffer(reference->buffer);
++        ShieldNv12Layout layout{};
++        return storage && storage->gem &&
++            shield_decoder_tiled_surface_layout(reference->width, reference->height, 1, layout) &&
++            storage->gem->size() >= layout.bytes;
++    };
+     for (int index = 0; index < num_buffers; ++index) {
+         Buffer *buffer = DRIVER_DATA->objects.buffer(buffers[index]);
+         if (!buffer || buffer->has_gem)
+@@ -507,6 +520,21 @@
+             if (buffer->num_elements != 1 || buffer->element_size != required)
+                 return VA_STATUS_ERROR_UNIMPLEMENTED;
+         }
++        if (buffer->type == VAPictureParameterBufferType) {
++            if (context->op.codec() == NvdecCodec::MPEG2) {
++                auto *picture = reinterpret_cast<VAPictureParameterBufferMPEG2 *>(buffer->data.data());
++                if (!compatible_reference(picture->forward_reference_picture) ||
++                    !compatible_reference(picture->backward_reference_picture))
++                    return VA_STATUS_ERROR_INVALID_SURFACE;
++            } else {
++                auto *picture = reinterpret_cast<VAPictureParameterBufferH264 *>(buffer->data.data());
++                if (picture->num_ref_frames > 16)
++                    return VA_STATUS_ERROR_INVALID_PARAMETER;
++                for (unsigned reference = 0; reference < picture->num_ref_frames; ++reference)
++                    if (!compatible_reference(picture->ReferenceFrames[reference].picture_id))
++                        return VA_STATUS_ERROR_INVALID_SURFACE;
++            }
++        }
+         if (buffer->type == VASliceParameterBufferType) {
+             if (pending_slice || context->num_slices)
+                 return VA_STATUS_ERROR_UNIMPLEMENTED;
+@@ -615,6 +643,7 @@
+         if (!ref) \
+             return VA_STATUS_ERROR_INVALID_SURFACE; \
+         Buffer *buf = DRIVER_DATA->objects.buffer(ref->buffer); \
++        if (!buf || !buf->gem) return VA_STATUS_ERROR_INVALID_BUFFER; \
+         output = buf->gem.get(); \
+     }
+ 

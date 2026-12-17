@@ -1,0 +1,9 @@
+/var/log/apt/term.log /var/log/apt/history.log {
+    daily
+    maxsize 1M
+    rotate 4
+    compress
+    missingok
+    notifempty
+    copytruncate
+}

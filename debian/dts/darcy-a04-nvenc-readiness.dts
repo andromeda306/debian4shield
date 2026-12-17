@@ -1,0 +1,14 @@
+// RAM-only Falcon diagnostic. Preserve the firmware framebuffer.
+#include "darcy-a04-vic-bootfb-test.dts"
+
+/ {
+    chosen {
+        bootargs = "earlycon=uart8250,mmio32,0x70006000 console=ttyS0,115200n8 console=tty0 fbcon=font:TER16x32 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused rdinit=/init tegra_drm.nvenc_enable_probe=1 tegra_drm.nvenc_verify_firmware=1";
+    };
+};
+
+// The Host1x DRM device registers after all enabled clients are present.
+&{/host1x@50000000/vic@54340000} { status = "disabled"; };
+&{/host1x@50000000/nvdec@54480000} { status = "disabled"; };
+&{/host1x@50000000/nvenc@544c0000} { status = "okay"; };
+&{/mmc@700b0600} { status = "disabled"; };

@@ -1,0 +1,23 @@
+Subject: experimental: protect CPU-mapped image buffers from release or device writes
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -832,6 +832,8 @@
+     if (!image)
+         return VA_STATUS_ERROR_INVALID_IMAGE;
+ 
++    if (image->buffer && image->buffer->map_count)
++        return VA_STATUS_ERROR_OPERATION_FAILED;
+     DRIVER_DATA->objects.destroyImage(image_id);
+ 
+     return VA_STATUS_SUCCESS;
+@@ -863,6 +865,9 @@
+     Buffer *surface_buffer = DRIVER_DATA->objects.buffer(surface->buffer);
+     if (!surface_buffer || !surface_buffer->gem || !image->buffer || !image->buffer->gem)
+         return VA_STATUS_ERROR_INVALID_BUFFER;
++
++    if (image->buffer->map_count || surface_buffer->map_count)
++        return VA_STATUS_ERROR_OPERATION_FAILED;
+ 
+     ShieldNv12Layout layout;
+     if (!shield_nv12_layout(width, height, layout) ||

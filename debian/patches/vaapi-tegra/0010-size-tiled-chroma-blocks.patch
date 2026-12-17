@@ -1,0 +1,21 @@
+Subject: experimental: allocate complete two-GOB chroma blocks
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -28,6 +28,7 @@
+ #include "decoder-nv12-layout.h"
+ #include "decoder-buffer-bounds.h"
+ #include "decoder-surface-bounds.h"
++#include "decoder-tiled-surface-layout.h"
+ #include <new>
+ 
+ #include <libdrm/drm_fourcc.h>
+@@ -173,7 +174,7 @@
+     ShieldNv12Layout layout{};
+     if (format != VA_RT_FORMAT_YUV420)
+         return VA_STATUS_ERROR_UNSUPPORTED_RT_FORMAT;
+-    if (!surfaces || !shield_decoder_surface_layout(width, height, num_surfaces, layout) ||
++    if (!surfaces || !shield_decoder_tiled_surface_layout(width, height, num_surfaces, layout) ||
+         num_attribs > 32 || (num_attribs && !attrib_list))
+         return VA_STATUS_ERROR_INVALID_PARAMETER;
+     for (unsigned i = 0; i < num_attribs; ++i) {

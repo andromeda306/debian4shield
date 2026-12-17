@@ -1,0 +1,146 @@
+Subject: experimental: retire application buffers and decoder contexts
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -297,7 +297,12 @@
+ {
+     if (!context_id || (config_id != CONFIG_MPEG2 && config_id != CONFIG_H264))
+         return VA_STATUS_ERROR_INVALID_CONFIG;
+-    Context *context = DRIVER_DATA->objects.createContext(context_id);
++    Context *context;
++    try {
++        context = DRIVER_DATA->objects.createContext(context_id);
++    } catch (const std::bad_alloc &) {
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
++    }
+     if (!context)
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+ 
+@@ -311,6 +316,10 @@
+ 
+ FUNC(DestroyContext, VAContextID context)
+ {
++    if (!DRIVER_DATA->objects.context(context))
++        return VA_STATUS_ERROR_INVALID_CONTEXT;
++    // Engine execution is synchronous. This also cancels a not-yet-submitted picture.
++    DRIVER_DATA->objects.destroyContext(context);
+     return VA_STATUS_SUCCESS;
+ }
+ 
+@@ -326,10 +335,16 @@
+     } catch (const std::bad_alloc &) {
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+     }
+-    Buffer *buffer = DRIVER_DATA->objects.createBuffer(buf_id);
++    Buffer *buffer;
++    try {
++        buffer = DRIVER_DATA->objects.createBuffer(buf_id);
++    } catch (const std::bad_alloc &) {
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
++    }
+     if (!buffer)
+         return VA_STATUS_ERROR_ALLOCATION_FAILED;
+ 
++    buffer->application_owned = true;
+     buffer->type = type;
+     buffer->has_gem = false;
+     buffer->element_size = size;
+@@ -351,7 +366,7 @@
+ {
+     Buffer *buffer = DRIVER_DATA->objects.buffer(buf_id);
+ 
+-    if (!buffer || !pbuf)
++    if (!buffer || !pbuf || buffer->map_count == UINT32_MAX)
+         return VA_STATUS_ERROR_INVALID_BUFFER;
+ 
+     if (buffer->has_gem && !buffer->gem)
+@@ -359,23 +374,34 @@
+ 
+     if (buffer->has_gem) {
+         *pbuf = buffer->gem->map();
+-        if (*pbuf)
+-            return VA_STATUS_SUCCESS;
+-        else
++        if (!*pbuf)
+             return VA_STATUS_ERROR_OPERATION_FAILED;
++        ++buffer->map_count;
++        return VA_STATUS_SUCCESS;
+     } else {
+         *pbuf = buffer->data.data();
++        ++buffer->map_count;
+         return VA_STATUS_SUCCESS;
+     }
+ }
+ 
+ FUNC(UnmapBuffer, VABufferID buf_id)
+ {
++    Buffer *buffer = DRIVER_DATA->objects.buffer(buf_id);
++    if (!buffer || !buffer->map_count)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++    --buffer->map_count;
+     return VA_STATUS_SUCCESS;
+ }
+ 
+ FUNC(DestroyBuffer, VABufferID buffer_id)
+ {
++    Buffer *buffer = DRIVER_DATA->objects.buffer(buffer_id);
++    if (!buffer || !buffer->application_owned)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++    if (buffer->map_count)
++        return VA_STATUS_ERROR_OPERATION_FAILED;
++    DRIVER_DATA->objects.destroyBuffer(buffer_id);
+     return VA_STATUS_SUCCESS;
+ }
+ 
+--- a/objects.h
++++ b/objects.h
+@@ -67,9 +67,11 @@
+ 
+     Buffer *createBuffer(VABufferID *id);
+     Buffer *buffer(VABufferID id);
++    void destroyBuffer(VABufferID id);
+ 
+     Context *createContext(VAContextID *id);
+     Context *context(VAContextID id);
++    void destroyContext(VAContextID id);
+ 
+     Image *createImage(VAImageID *id);
+     Image *image(VAImageID id);
+--- a/objects.cpp
++++ b/objects.cpp
+@@ -148,3 +148,24 @@
+     delete surface;
+     _objects[id-1] = nullptr;
+ }
++
++void Objects::destroyBuffer(VABufferID id)
++{
++    std::lock_guard<std::mutex> guard(_lock);
++    if (!id || id > _objects.size())
++        return;
++    auto *buffer = dynamic_cast<Buffer *>(_objects[id-1]);
++    if (!buffer || !buffer->application_owned || buffer->map_count)
++        return;
++    delete buffer;
++    _objects[id-1] = nullptr;
++}
++
++void Objects::destroyContext(VAContextID id)
++{
++    std::lock_guard<std::mutex> guard(_lock);
++    if (!id || id > _objects.size() || !dynamic_cast<Context *>(_objects[id-1]))
++        return;
++    delete _objects[id-1];
++    _objects[id-1] = nullptr;
++}
+--- a/buffer.h
++++ b/buffer.h
+@@ -36,6 +36,8 @@
+     }
+ 
+     VABufferType type;
++    bool application_owned = false;
++    uint32_t map_count = 0;
+     uint32_t element_size = 0;
+     uint32_t num_elements = 0;
+ 

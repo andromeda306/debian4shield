@@ -1,0 +1,18 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -24,0 +25 @@
++#include <chrono>
+@@ -388,0 +390 @@
++        buffer->download_started = std::chrono::steady_clock::now();
+@@ -402,0 +405 @@
++    if(buffer->has_gem && std::getenv("SHIELD_DOWNLOAD_TRACE")) fprintf(stderr,"DOWNLOAD_CPU_US %lld\n",(long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-buffer->download_started).count());
+@@ -1025,0 +1029 @@
++    auto started = std::chrono::steady_clock::now();
+@@ -1027,0 +1032 @@
++    if(std::getenv("SHIELD_DOWNLOAD_TRACE")) fprintf(stderr,"DOWNLOAD_VIC_US %lld\n",(long long)std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-started).count());
+--- a/buffer.h
++++ b/buffer.h
+@@ -27,0 +28 @@
++#include <chrono>
+@@ -40,0 +42 @@
++    std::chrono::steady_clock::time_point download_started;

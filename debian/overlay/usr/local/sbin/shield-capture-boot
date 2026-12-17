@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Bounded root-owned early kernel evidence; never changes hardware or boot args.
+set -euo pipefail
+directory=/var/lib/shield-bootlogs
+boot_id=$(cat /proc/sys/kernel/random/boot_id)
+install -d -o root -g systemd-journal -m 750 "$directory"
+# Preserve one previous boot; rerunning within this boot refreshes current only.
+if [[ -f $directory/current-boot-id ]] && [[ $(cat "$directory/current-boot-id") != "$boot_id" ]]; then
+  if [[ -f $directory/current-kernel.log ]]; then
+    mv -f "$directory/current-kernel.log" "$directory/previous-kernel.log"
+    cp -p "$directory/current-boot-id" "$directory/previous-boot-id"
+  fi
+fi
+temporary=$(mktemp "$directory/.kernel.XXXXXX")
+trap 'rm -f "$temporary"' EXIT
+# Kernel ring size is bounded already; cap snapshots to 2 MiB each as well.
+dmesg --color=never | tail -c 2097152 > "$temporary"
+chown root:systemd-journal "$temporary"
+chmod 640 "$temporary"
+mv -f "$temporary" "$directory/current-kernel.log"
+printf '%s\n' "$boot_id" > "$directory/current-boot-id"
+chown root:systemd-journal "$directory/current-boot-id"
+chmod 640 "$directory/current-boot-id"
+python3 /usr/local/lib/shield/fsync_evidence.py "$directory" \
+  current-kernel.log current-boot-id previous-kernel.log previous-boot-id

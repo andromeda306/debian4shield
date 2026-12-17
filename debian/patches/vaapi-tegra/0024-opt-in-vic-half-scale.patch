@@ -1,0 +1,28 @@
+--- a/main.cpp
++++ b/main.cpp
+@@ -49,0 +50 @@
++#include "decoder-vic-scale.h"
+@@ -985,0 +987,3 @@
++    const char *half_flag = std::getenv("SHIELD_VIC_HALF_TEST");
++    const bool half = shield_vic_half_scale_allowed(half_flag && !std::strcmp(half_flag,"1"),
++        width,height,image->description.width,image->description.height);
+@@ -987 +991,4 @@
+-        image->description.width != width || image->description.height != height)
++        (!half && (image->description.width != width || image->description.height != height)))
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    // Direct CPU detile is not a scaler. Refuse ambiguous mixed test flags.
++    if (half && std::getenv("SHIELD_CPU_DETILE"))
+@@ -1000 +1007 @@
+-    ShieldNv12Layout layout;
++    ShieldNv12Layout layout, output_layout;
+@@ -1002,2 +1009,3 @@
+-        image->description.data_size < layout.bytes ||
+-        image->buffer->gem->size() < layout.bytes ||
++        !shield_nv12_layout(image->description.width,image->description.height,output_layout) ||
++        image->description.data_size < output_layout.bytes ||
++        image->buffer->gem->size() < output_layout.bytes ||
+@@ -1052,2 +1060,2 @@
+-    op_out.width = surface->width;
+-    op_out.height = surface->height;
++    op_out.width = image->description.width;
++    op_out.height = image->description.height;

@@ -1,0 +1,9 @@
+// Keep the hardware isolation of the working terminal candidate. Only the
+// userspace diagnostic boot flags change; GPU and optional sensor stay disabled.
+#include "darcy-a04-terminal.dts"
+
+/ {
+    chosen {
+        bootargs = "earlycon=uart8250,mmio32,0x70006000 console=ttyS0,115200n8 console=tty0 fbcon=font:TER16x32 consoleblank=0 clk_ignore_unused pd_ignore_unused regulator_ignore_unused panic=10 printk.devkmsg=on cfg80211.ieee80211_regdom=@WIFI_COUNTRY@ root=@SYSTEM_ROOT@ rootwait=90 rw module_blacklist=nouveau,tegra_drm,lm90";
+    };
+};

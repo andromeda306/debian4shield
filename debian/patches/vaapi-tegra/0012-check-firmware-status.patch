@@ -1,0 +1,65 @@
+Subject: experimental: propagate missing, incomplete or error firmware reports
+
+--- a/engines/nvdec.cpp
++++ b/engines/nvdec.cpp
+@@ -24,11 +24,14 @@
+ #include <cerrno>
+ #include <cmath>
+ #include <cstdint>
++#include <cstdlib>
++#include <cstddef>
+ #include <cstdio>
+ #include <cstring>
+ #include <vector>
+ 
+ #include "decoder-mpeg2-matrix.h"
++#include "decoder-status-check.h"
+ #include "../engine_headers/host1x.h"
+ #include "../engine_headers/nvdec.h"
+ #include "../uapi_headers/tegra_drm.h"
+@@ -414,6 +417,12 @@
+ int NvdecDevice::run(NvdecOp& op)
+ {
+     int err, i;
++    // Other codec status/layout contracts need their own reviewed implementation.
++    if (op.codec() != NvdecCodec::MPEG2) return -EOPNOTSUPP;
++    uint32_t expected;
++    if (!shield_mpeg2_macroblocks(op.mpeg2().picture_parameters.horizontal_size,
++                                  op.mpeg2().picture_parameters.vertical_size, expected))
++        return -EINVAL;
+     uint32_t* cmd = (uint32_t*)_cmd_bo.map();
+     void *c = _config_bo.map();
+     void *status = _status_bo.map();
+@@ -576,18 +585,25 @@
+         if (err) return err;
+     }
+ 
+-    static_assert(sizeof(nvdec_status_s) <= 4096 && sizeof(nvdec_status_s) % 4 == 0);
++    static_assert(sizeof(nvdec_status_s) == 56);
++    static_assert(offsetof(nvdec_status_s, mbs_correctly_decoded) == 0);
++    static_assert(offsetof(nvdec_status_s, mbs_in_error) == 4);
++    static_assert(offsetof(nvdec_status_s, error_status) == 12);
++    static_assert(offsetof(nvdec_status_s, slice_header_error_code) == 52);
+     nvdec_status_s snapshot{};
+     auto *source = static_cast<volatile uint32_t *>(status);
+     uint32_t target[sizeof(snapshot)/4]{};
+     for (size_t word = 0; word < sizeof(snapshot)/4; ++word)
+         target[word] = source[word];
+     memcpy(&snapshot, target, sizeof(snapshot));
+-    fprintf(stderr, "NVDEC_STATUS codec=%u correct=%u errors=%u status=%08x slice=%08x words=",
+-            unsigned(op.codec()), snapshot.mbs_correctly_decoded, snapshot.mbs_in_error,
+-            snapshot.error_status, snapshot.slice_header_error_code);
+-    for (size_t word = 0; word < sizeof(snapshot)/4; ++word)
+-        fprintf(stderr, "%08x,", target[word]);
+-    fprintf(stderr, "\n");
++    const bool valid = shield_decoder_status_ok(snapshot.mbs_correctly_decoded,
++        snapshot.mbs_in_error, snapshot.error_status, snapshot.slice_header_error_code, expected);
++    const char *trace = std::getenv("SHIELD_NVDEC_STATUS_TRACE");
++    if (!valid || (trace && !std::strcmp(trace, "1")))
++        fprintf(stderr, "NVDEC_STATUS%s correct=%u expected=%u errors=%u status=%08x slice=%08x\n",
++                valid ? "" : "_ERROR", snapshot.mbs_correctly_decoded, expected,
++                snapshot.mbs_in_error, snapshot.error_status, snapshot.slice_header_error_code);
++    if (!valid) return -EIO;
++
+     return 0;
+ }

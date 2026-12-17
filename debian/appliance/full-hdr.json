@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "base": "release.json",
+  "version": "0.2.0~dev11",
+  "artifact_requirements": {
+    "console": {
+      "sha256": "5f0f49127d5445f947a01e727c2f47d8f36ff677f15654d5f4471a2e6acdd483",
+      "max_bytes": 33554432
+    },
+    "media": {
+      "sha256": "1943be6de1c9cb00b251dd59cd06c42b44f92263b4a33d318be847dba0627b2c",
+      "max_bytes": 33554432
+    },
+    "ffmpeg-source": {
+      "sha256": "7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3",
+      "max_bytes": 33554432
+    },
+    "x264-copyright": {
+      "sha256": "b8b4d68a602bf580d47237c3119e52ac7a70121de39fb365ca28a63b3a200655",
+      "max_bytes": 1048576
+    },
+    "drm-copyright": {
+      "sha256": "512c9a57fd8b449aa157351da9df07bf8e19f767e496a72205a4020268ddb2e0",
+      "max_bytes": 1048576
+    },
+    "nvdec-header": {
+      "sha256": "6211a3cf07e381374d81cee0b7745ebcbad8b6ef7e8fed8d903945a0a8878a73",
+      "max_bytes": 1048576
+    }
+  },
+  "component_packages": {
+    "shield-console": {
+      "depends": [
+        "shield-platform (= 0.2.0~dev11)",
+        "python3 (>= 3.13)",
+        "python3 (<< 3.14)",
+        "libc6",
+        "libgcc-s1"
+      ]
+    },
+    "shield-media-runtime": {
+      "depends": [
+        "shield-platform (= 0.2.0~dev11)",
+        "python3",
+        "libc6",
+        "libgcc-s1",
+        "libstdc++6",
+        "jellyfin-ffmpeg8"
+      ]
+    }
+  },
+  "not_yet_package_owned": [
+    "kernel/modules/firmware pairing",
+    "device first-boot provisioning",
+    "complete first-boot account/access provisioning"
+  ],
+  "profile_dependencies": [
+    "jellyfin-server",
+    "jellyfin-web",
+    "samba",
+    "iwd",
+    "iw"
+  ]
+}

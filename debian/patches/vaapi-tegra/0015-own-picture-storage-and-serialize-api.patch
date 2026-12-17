@@ -1,0 +1,170 @@
+--- a/buffer.h
++++ b/buffer.h
+@@ -45 +45 @@
+-    std::unique_ptr<GemBuffer> gem;
++    std::shared_ptr<GemBuffer> gem;
+--- a/context.h
++++ b/context.h
+@@ -36,0 +37,3 @@
++        // Output +16 reference allocations survive application handle deletion.
++        // Retired on the next accepted BeginPicture or context destruction.
++        std::array<std::shared_ptr<GemBuffer>,17> picture_storage{};
+--- a/main.cpp
++++ b/main.cpp
+@@ -49,0 +50,8 @@
++// Serialize complete entrypoints, not just object-table lookup. Recursive for
++// CreateSurfaces -> CreateSurfaces2. Global lifetime outlasts DriverData teardown;
++// this diagnostic backend intentionally serializes displays/engine use.
++static std::recursive_mutex shield_api_mutex;
++#define SHIELD_API_GUARD \
++    std::lock_guard<std::recursive_mutex> api_guard(shield_api_mutex); \
++    if (!ctx || !ctx->pDriverData) return VA_STATUS_ERROR_INVALID_DISPLAY
++
+@@ -62,0 +71 @@
++    SHIELD_API_GUARD;
+@@ -76,0 +86 @@
++    SHIELD_API_GUARD;
+@@ -90,0 +101 @@
++    SHIELD_API_GUARD;
+@@ -111,0 +123 @@
++    SHIELD_API_GUARD;
+@@ -139,0 +152 @@
++    SHIELD_API_GUARD;
+@@ -160,0 +174 @@
++    SHIELD_API_GUARD;
+@@ -166,0 +181 @@
++    SHIELD_API_GUARD;
+@@ -173,0 +189 @@
++    SHIELD_API_GUARD;
+@@ -207 +223 @@
+-            auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
++            auto gem = std::make_shared<GemBuffer>(*DRIVER_DATA->drm);
+@@ -233,0 +250 @@
++    SHIELD_API_GUARD;
+@@ -239,0 +257 @@
++    SHIELD_API_GUARD;
+@@ -258,0 +277 @@
++    SHIELD_API_GUARD;
+@@ -276,0 +296 @@
++    SHIELD_API_GUARD;
+@@ -297,0 +318 @@
++    SHIELD_API_GUARD;
+@@ -307,0 +329 @@
++    SHIELD_API_GUARD;
+@@ -340,0 +363 @@
++    SHIELD_API_GUARD;
+@@ -345,0 +369 @@
++    SHIELD_API_GUARD;
+@@ -368,0 +393 @@
++    SHIELD_API_GUARD;
+@@ -377,0 +403 @@
++    SHIELD_API_GUARD;
+@@ -388,0 +415 @@
++    SHIELD_API_GUARD;
+@@ -399,0 +427,2 @@
++    context->picture_storage = {};
++    context->picture_storage[0] = surf_buffer->gem;
+@@ -434,0 +464 @@
++    SHIELD_API_GUARD;
+@@ -471,0 +502,2 @@
++        if (buffer->map_count)
++            return VA_STATUS_ERROR_OPERATION_FAILED;
+@@ -618,9 +650,14 @@
+-#define SET_REF_PIC(surface_id, output) \
+-    if ((surface_id) != VA_INVALID_SURFACE) { \
+-        Surface *ref = DRIVER_DATA->objects.surface((surface_id)); \
+-        if (!ref) \
+-            return VA_STATUS_ERROR_INVALID_SURFACE; \
+-        Buffer *buf = DRIVER_DATA->objects.buffer(ref->buffer); \
+-        if (!buf || !buf->gem) return VA_STATUS_ERROR_INVALID_BUFFER; \
+-        output = buf->gem.get(); \
+-    }
++#define SET_REF_PIC(slot, surface_id, output) \
++    do { \
++        if ((surface_id) != VA_INVALID_SURFACE) { \
++            Surface *ref = DRIVER_DATA->objects.surface((surface_id)); \
++            if (!ref) return VA_STATUS_ERROR_INVALID_SURFACE; \
++            Buffer *buf = DRIVER_DATA->objects.buffer(ref->buffer); \
++            if (!buf || !buf->gem) return VA_STATUS_ERROR_INVALID_BUFFER; \
++            context->picture_storage[(slot)] = buf->gem; \
++            (output) = context->picture_storage[(slot)].get(); \
++        } else { \
++            context->picture_storage[(slot)].reset(); \
++            (output) = nullptr; \
++        } \
++    } while (0)
+@@ -633,2 +670,2 @@
+-                SET_REF_PIC(buff->forward_reference_picture, context->op.mpeg2().forward_reference);
+-                SET_REF_PIC(
++                SET_REF_PIC(1, buff->forward_reference_picture, context->op.mpeg2().forward_reference);
++                SET_REF_PIC(2,
+@@ -643,3 +680,4 @@
+-                for (size_t i = 0; i < buff->num_ref_frames; i++)
+-                    SET_REF_PIC(
+-                        buff->ReferenceFrames[i].picture_id, context->op.h264().references[i]);
++                for (size_t i = 0; i < 16; i++)
++                    SET_REF_PIC(i+1,
++                        i < buff->num_ref_frames ? buff->ReferenceFrames[i].picture_id : VA_INVALID_SURFACE,
++                        context->op.h264().references[i]);
+@@ -721,0 +760 @@
++    SHIELD_API_GUARD;
+@@ -746,0 +786 @@
++    SHIELD_API_GUARD;
+@@ -751,0 +792 @@
++    SHIELD_API_GUARD;
+@@ -758,0 +800 @@
++    SHIELD_API_GUARD;
+@@ -765,0 +808 @@
++    SHIELD_API_GUARD;
+@@ -771,0 +815 @@
++    SHIELD_API_GUARD;
+@@ -785,0 +830 @@
++    SHIELD_API_GUARD;
+@@ -798 +843 @@
+-        auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
++        auto gem = std::make_shared<GemBuffer>(*DRIVER_DATA->drm);
+@@ -826,0 +872 @@
++    SHIELD_API_GUARD;
+@@ -837,0 +884 @@
++    SHIELD_API_GUARD;
+@@ -851,0 +899 @@
++    SHIELD_API_GUARD;
+@@ -857,0 +906 @@
++    SHIELD_API_GUARD;
+@@ -924,0 +974 @@
++    SHIELD_API_GUARD;
+@@ -930,0 +981 @@
++    SHIELD_API_GUARD;
+@@ -935,0 +987 @@
++    SHIELD_API_GUARD;
+@@ -940,0 +993 @@
++    SHIELD_API_GUARD;
+@@ -945,0 +999 @@
++    SHIELD_API_GUARD;
+@@ -951,0 +1006 @@
++    SHIELD_API_GUARD;
+@@ -956,0 +1012 @@
++    SHIELD_API_GUARD;
+@@ -963,0 +1020 @@
++    SHIELD_API_GUARD;
+@@ -969,0 +1027 @@
++    SHIELD_API_GUARD;
+@@ -974,0 +1033 @@
++    SHIELD_API_GUARD;
+@@ -979,0 +1039 @@
++    SHIELD_API_GUARD;
+@@ -984,0 +1045 @@
++    SHIELD_API_GUARD;
+@@ -990,0 +1052 @@
++    SHIELD_API_GUARD;
+@@ -998,0 +1061 @@
++    SHIELD_API_GUARD;
+@@ -1003,0 +1067 @@
++    SHIELD_API_GUARD;
+@@ -1009,0 +1074 @@
++    SHIELD_API_GUARD;
+@@ -1023,0 +1089 @@
++    std::lock_guard<std::recursive_mutex> api_guard(shield_api_mutex);
+@@ -1025,0 +1092,2 @@
++    if (ctx->pDriverData)
++        return VA_STATUS_ERROR_OPERATION_FAILED;

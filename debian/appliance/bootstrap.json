@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "suite": "trixie",
+  "architecture": "arm64",
+  "kernel": "7.3.3-shield-vic-test",
+  "board": "nvidia,p2894-0050-a04",
+  "seed_packages": [
+    "systemd-sysv",
+    "systemd-timesyncd",
+    "systemd-resolved",
+    "udev",
+    "dbus",
+    "openssh-server",
+    "sudo",
+    "ca-certificates",
+    "locales",
+    "console-setup",
+    "fonts-terminus",
+    "tzdata",
+    "iproute2",
+    "iputils-ping",
+    "ethtool",
+    "e2fsprogs",
+    "kmod",
+    "less",
+    "nftables",
+    "mount",
+    "util-linux",
+    "logrotate",
+    "iwd",
+    "iw",
+    "firmware-brcm80211",
+    "extrepo",
+    "samba",
+    "python3",
+    "firmware-realtek"
+  ],
+  "repositories": [
+    "deb https://deb.debian.org/debian trixie main non-free-firmware",
+    "deb https://deb.debian.org/debian trixie-updates main non-free-firmware",
+    "deb https://security.debian.org/debian-security trixie-security main non-free-firmware"
+  ],
+  "firmware": [
+    {
+      "input": "decoder-firmware",
+      "source": "nvidia/tegra210/nvdec.bin",
+      "target": "usr/lib/firmware/nvidia/tegra210/nvdec.bin",
+      "sha256": "7b5ac5ad66dad47e77f2a056991e422dd2630fa17e0a57a5874af492efa0f909"
+    },
+    {
+      "input": "decoder-firmware",
+      "source": "nvidia/tegra210/vic04_ucode.bin",
+      "target": "usr/lib/firmware/nvidia/tegra210/vic04_ucode.bin",
+      "sha256": "01ab2263d3ca54ce6abd425d0df8bedf3a33a59bfc51f9bec1d67207e74867f9"
+    },
+    {
+      "input": "decoder-firmware",
+      "source": "LICENCE.nvidia",
+      "target": "usr/share/doc/shield-hardware/LICENCE.nvidia",
+      "sha256": "bc5225a57f49c5249dcf238e4ae6437811677a2a8a7f579c3d839e058653ee44"
+    },
+    {
+      "input": "wifi-firmware",
+      "source": "fw_bcmdhd.bin",
+      "target": "usr/lib/firmware/brcm/brcmfmac4354-sdio.bin",
+      "sha256": "330f9baae0ea628b1042e32642d05a4fd7d8656f50558ead19de711910c831b4",
+      "board_alias": "nvidia,p2894-0050-a04"
+    },
+    {
+      "input": "wifi-firmware",
+      "source": "nvram_darcy_a00.txt",
+      "target": "usr/lib/firmware/brcm/brcmfmac4354-sdio.txt",
+      "sha256": "2847280d12f7b8b599639cf5491b6d9a57dad572491ed09e21b9ed37d880886a",
+      "board_alias": "nvidia,p2894-0050-a04"
+    },
+    {
+      "input": "wifi-firmware",
+      "source": "bcmdhd_clm_darcy.blob",
+      "target": "usr/lib/firmware/brcm/brcmfmac4354-sdio.clm_blob",
+      "sha256": "31cb756b92cb9948cae9aed97fac302976285c124ed3dd9e3f24e17788cef951",
+      "board_alias": "nvidia,p2894-0050-a04"
+    }
+  ],
+  "access_mode": "bringup",
+  "admin": "shield",
+  "limitations": [
+    "fresh signed current-repository resolution; historical Debian snapshot pinning not yet implemented",
+    "hardware inputs verified locally; physical firmware/Wi-Fi acceptance separate"
+  ]
+}

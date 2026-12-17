@@ -1,0 +1,240 @@
+Subject: EXPERIMENTAL: validate image downloads and reject tiled image derivation
+
+--- a/main.cpp
++++ b/main.cpp
+@@ -300,6 +300,12 @@
+ {
+     Buffer *buffer = DRIVER_DATA->objects.buffer(buf_id);
+ 
++    if (!buffer || !pbuf)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++
++    if (buffer->has_gem && !buffer->gem)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++
+     if (buffer->has_gem) {
+         *pbuf = buffer->gem->map();
+         if (*pbuf)
+@@ -596,9 +602,12 @@
+ 
+ FUNC(QueryImageFormats, VAImageFormat *format_list, int *num_formats)
+ {
++    if (!format_list || !num_formats)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    format_list[0] = {};
+     format_list[0].fourcc = VA_FOURCC_NV12;
+     format_list[0].byte_order = VA_LSB_FIRST;
+-    format_list[0].bits_per_pixel = 24;
++    format_list[0].bits_per_pixel = 12;
+ 
+     *num_formats = 1;
+ 
+@@ -607,10 +616,21 @@
+ 
+ FUNC(CreateImage, VAImageFormat *format, int width, int height, VAImage *image_data)
+ {
++    if (!format || !image_data)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    if (format->fourcc != VA_FOURCC_NV12)
++        return VA_STATUS_ERROR_INVALID_IMAGE_FORMAT;
++
+     ShieldNv12Layout layout;
+     if (width <= 0 || height <= 0 || !shield_nv12_layout(width, height, layout))
+         return VA_STATUS_ERROR_INVALID_PARAMETER;
+ 
++    auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
++    int err = gem->allocate(layout.bytes);
++    if (err)
++        return VA_STATUS_ERROR_ALLOCATION_FAILED;
++
++    *image_data = {};
+     Image *image = DRIVER_DATA->objects.createImage(&image_data->image_id);
+     Buffer *buffer = DRIVER_DATA->objects.createBuffer(&image_data->buf);
+ 
+@@ -626,56 +646,34 @@
+     image_data->num_palette_entries = 0;
+     image_data->entry_bytes = 0;
+ 
+-    auto gem = std::make_unique<GemBuffer>(*DRIVER_DATA->drm);
+-    int err = gem->allocate(image_data->data_size);
+-    if (err)
+-        return VA_STATUS_ERROR_ALLOCATION_FAILED;
+     buffer->has_gem = true;
+     buffer->gem = std::move(gem);
+ 
+     image->buffer = buffer;
++    image->description = *image_data;
+ 
+     return VA_STATUS_SUCCESS;
+ }
+ 
+ FUNC(DeriveImage, VASurfaceID surface, VAImage *image)
+ {
+-    Surface *s = DRIVER_DATA->objects.surface(surface);
+-
+-    image->format.fourcc = s->format;
+-    image->buf = s->buffer;
+-    image->image_id = 0;
+-
+-    image->width = s->width;
+-    image->height = s->height;
+-    image->data_size = DRIVER_DATA->objects.buffer(s->buffer)->gem->size();
+-    image->num_planes = 2;
+-
+-    image->pitches[0] = s->pitch;
+-    image->pitches[1] = s->pitch;
+-    image->pitches[2] = s->pitch;
+-
+-    image->offsets[0] = 0;
+-    image->offsets[1] = s->pitch * __ALIGN_KERNEL(s->height, 16);
+-    image->offsets[2] = s->pitch * __ALIGN_KERNEL(s->height, 16) + 1;
+-
+-    image->num_palette_entries = 0;
+-    image->entry_bytes = 0;
+-
+-    return VA_STATUS_SUCCESS;
++    if (!image)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    if (!DRIVER_DATA->objects.surface(surface))
++        return VA_STATUS_ERROR_INVALID_SURFACE;
++    // Internal surfaces are tiled; VAImage cannot describe this layout for
++    // linear CPU access. Require the explicit CreateImage/GetImage VIC copy.
++    return VA_STATUS_ERROR_OPERATION_FAILED;
+ }
+ 
+ FUNC(DestroyImage, VAImageID image_id)
+ {
+-    if (image_id == 0)
+-        return VA_STATUS_SUCCESS;
+-
+     Image *image = DRIVER_DATA->objects.image(image_id);
+ 
+     if (!image)
+         return VA_STATUS_ERROR_INVALID_IMAGE;
+ 
+-    delete image->buffer->gem.release();
++    DRIVER_DATA->objects.destroyImage(image_id);
+ 
+     return VA_STATUS_SUCCESS;
+ }
+@@ -696,7 +694,23 @@
+     if (!image)
+         return VA_STATUS_ERROR_INVALID_IMAGE;
+ 
++    if (x != 0 || y != 0 || width != surface->width || height != surface->height ||
++        image->description.width != width || image->description.height != height)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
++    if (surface->format != VA_FOURCC_NV12 ||
++        image->description.format.fourcc != VA_FOURCC_NV12)
++        return VA_STATUS_ERROR_INVALID_IMAGE_FORMAT;
++
+     Buffer *surface_buffer = DRIVER_DATA->objects.buffer(surface->buffer);
++    if (!surface_buffer || !surface_buffer->gem || !image->buffer || !image->buffer->gem)
++        return VA_STATUS_ERROR_INVALID_BUFFER;
++
++    ShieldNv12Layout layout;
++    if (!shield_nv12_layout(width, height, layout) ||
++        image->description.data_size < layout.bytes ||
++        image->buffer->gem->size() < layout.bytes ||
++        surface_buffer->gem->size() < layout.bytes)
++        return VA_STATUS_ERROR_INVALID_PARAMETER;
+ 
+     void *surface_map = surface_buffer->gem->map();
+     void *image_map = image->buffer->gem->map();
+@@ -709,7 +723,7 @@
+     op_out.bo = image->buffer->gem.get();
+     op_out.width = surface->width;
+     op_out.height = surface->height;
+-    op_out.pitch = surface->pitch;
++    op_out.pitch = image->description.pitches[0];
+     op_out.fourcc = DRM_FORMAT_NV12;
+     op_out.format = DRM_FORMAT_MOD_LINEAR;
+     op.setOutput(op_out);
+--- a/objects.h
++++ b/objects.h
+@@ -42,7 +42,8 @@
+ class Image : public Object
+ {
+ public:
+-    Buffer *buffer;
++    Buffer *buffer = nullptr;
++    VAImage description = {};
+ };
+ 
+ class Surface : public Object
+@@ -71,6 +72,7 @@
+ 
+     Image *createImage(VAImageID *id);
+     Image *image(VAImageID id);
++    void destroyImage(VAImageID id);
+ 
+ private:
+     std::mutex _lock;
+--- a/objects.cpp
++++ b/objects.cpp
+@@ -46,7 +46,7 @@
+ 
+ Surface * Objects::surface(VASurfaceID id)
+ {
+-    return static_cast<Surface *>(getGeneric(id));
++    return dynamic_cast<Surface *>(getGeneric(id));
+ }
+ 
+ Buffer* Objects::createBuffer(VABufferID* id)
+@@ -60,7 +60,7 @@
+ 
+ Buffer * Objects::buffer(VABufferID id)
+ {
+-    return static_cast<Buffer *>(getGeneric(id));
++    return dynamic_cast<Buffer *>(getGeneric(id));
+ }
+ 
+ Context* Objects::createContext(VAContextID* id)
+@@ -74,7 +74,7 @@
+ 
+ Context * Objects::context(VAContextID id)
+ {
+-    return static_cast<Context *>(getGeneric(id));
++    return dynamic_cast<Context *>(getGeneric(id));
+ }
+ 
+ Image* Objects::createImage(VAImageID* id)
+@@ -88,7 +88,7 @@
+ 
+ Image * Objects::image(VAImageID id)
+ {
+-    return static_cast<Image *>(getGeneric(id));
++    return dynamic_cast<Image *>(getGeneric(id));
+ }
+ 
+ VAGenericID Objects::addGeneric(Object* obj)
+@@ -106,7 +106,28 @@
+ {
+     std::lock_guard<std::mutex> g(_lock);
+ 
+-    Object *obj = _objects.at(id-1);
++    if (id == 0 || id > _objects.size())
++        return nullptr;
++
++    Object *obj = _objects[id-1];
+ 
+     return obj;
+ }
++
++void Objects::destroyImage(VAImageID id)
++{
++    std::lock_guard<std::mutex> guard(_lock);
++    if (id == 0 || id > _objects.size())
++        return;
++    Image *image = dynamic_cast<Image *>(_objects[id-1]);
++    if (!image)
++        return;
++    VABufferID buffer_id = image->description.buf;
++    if (buffer_id && buffer_id <= _objects.size() &&
++        _objects[buffer_id-1] == image->buffer) {
++        delete _objects[buffer_id-1];
++        _objects[buffer_id-1] = nullptr;
++    }
++    delete image;
++    _objects[id-1] = nullptr;
++}

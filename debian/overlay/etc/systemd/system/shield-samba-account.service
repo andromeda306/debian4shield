@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialize the local Samba account once
+Before=smbd.service
+After=srv-media.mount
+ConditionPathExists=!/var/lib/shield/samba-account.ready
+ConditionPathExists=/etc/shield/samba-initial-password
+ConditionPathExists=/etc/shield/media-uuid
+ConditionPathIsMountPoint=/srv/media
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/shield-samba-account
+RemainAfterExit=yes
