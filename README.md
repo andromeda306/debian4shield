@@ -4,158 +4,98 @@
 
 # debian4shield
 
-Debian 13 ARM64 on external USB storage for the NVIDIA Shield TV 2017
-(Darcy P2894-0050-a04), developed as a headless Jellyfin server.
+Debian 13 (trixie) ARM64 for the NVIDIA SHIELD TV 2017 (Darcy, board
+P2894-0050-a04), built as a headless Jellyfin media server with hardware
+HEVC decoding.
 
-Start with [setup and build instructions](debian/README.md),
-[current verified status](AGENT/STATUS.md), and [recovery constraints](AGENT/RECOVERY.md).
-Development progress is recorded in [DEBIAN_PORT.md](DEBIAN_PORT.md).
+**Debian now runs from the Shield's internal storage.** It replaces Android on
+the internal eMMC and starts on its own at power-on with no USB drive attached.
+A tested USB-root Debian stays in the recovery slot as a rescue system, and the
+stock Android boot/recovery images are kept for a full restore.
 
-## Quick requirements
+> **Experimental.** Verified on one a04 unit. Unlocking the bootloader erases
+> Android, and installing to internal storage replaces Android completely.
+> Read [recovery constraints](AGENT/RECOVERY.md) before touching a device.
 
-- NVIDIA Shield TV **2017, standard 16 GB**, tested board **P2894-0050-a04**.
-  Other Shield models/revisions are not validated.
-- External USB storage: a 32 GB flash drive for experiments; an SSD is preferred
-  for permanent use. Keep media on a separately registered filesystem.
-- Wired Ethernet/DHCP for initial access; Wi-Fi association and its generic MAC
-  identity still need validation. HDMI and a USB keyboard are useful for recovery;
-  a compatible hub allows keyboard and storage access together.
-- A PC with ADB/Fastboot and a working USB-A-to-USB-A **data** cable in the
-  Shield's rear port nearest HDMI. The documented device procedure uses native
-  Windows PowerShell. Native Linux Fastboot (Ubuntu `fastboot` package with
-  `android-udev-rules`) has detected the device and answered read-only queries;
-  Linux flashing has not been exercised. Builds run on Debian (native or WSL2);
-  WSL USB passthrough is not required.
-- Backups and authenticated stock recovery matching the installed Android
-  version. For this device that is **9.2.4**, not the older public9.2.1 image.
+## What works
 
-This is an experimental installation with unresolved shutdown write durability.
-Bootloader unlocking factory-resets Android data. Read
-[recovery constraints](AGENT/RECOVERY.md) before modifying a device.
-
-## Quick setup and installation
-
-### 1. Obtain or build a verified bundle
-
-No prebuilt images are published. Images, NVIDIA firmware and private build
-artifacts are not included in Git; you build them from source and from firmware
-you obtain yourself. Bundle names in the [status notes](AGENT/STATUS.md) refer
-to the maintainer's local builds.
-
-For a source build, use Debian/WSL2 and inspect the setup script first:
-
-```bash
-git clone https://github.com/andromeda306/debian4shield.git
-cd debian4shield
-bash debian/host-setup.sh --install
-```
-
-Then follow [the package-owned build workflow](debian/APPLIANCE_BUILD.md).
-It requires explicit, hash-checked hardware and media inputs; host setup alone
-does not build an image. Do not use the upstream Arch installation scripts.
-
-Extract the bundle. In Windows PowerShell, set `$Bundle` to the directory
-containing `Verify-Session.ps1`, then verify it:
-
-```powershell
-$Bundle = 'C:\path\to\extracted-bundle'
-powershell -NoProfile -ExecutionPolicy Bypass -File "$Bundle\Verify-Session.ps1" -Directory "$Bundle"
-if ($LASTEXITCODE -ne 0) { throw 'Bundle verification failed; stop.' }
-```
-
-### 2. Prepare the external USB
-
-Back up its contents and current Jellyfin settings first. This is a **fresh
-factory image**, not an in-place upgrade or automatic state restore.
-
-Write **`usb-disk-appliance.img` as a whole-disk image** to the intended external
-USB drive; this erases that drive. Do not copy the file onto a formatted volume.
-Confirm the disk's identity and use full write/readback verification. The included
-`Write-UsbImage.ps1` requires a fresh disk-specific plan from
-[prepare-usb-rewrite.py](debian/prepare-usb-rewrite.py); never reuse another disk's
-plan. `Inspect-UsbImage.ps1` provides read-only GPT/filesystem evidence, not a
-substitute for complete-image verification. Do not boot if verification fails.
-
-### 3. Install the recovery boot payload, if needed
-
-Only proceed on the reviewed a04 device with an unlocked bootloader, matching
-restoration material and approval for the recovery write. Unlocking is a
-separate recovery-reviewed step; these commands do not unlock the device.
-In **native Windows PowerShell**, substitute your Fastboot serial:
-
-```powershell
-$ShieldSerial = 'YOUR_SHIELD_SERIAL'
-fastboot -s $ShieldSerial getvar product
-fastboot -s $ShieldSerial getvar unlocked
-```
-
-Require `product: t210ref` and `unlocked: Yes`; these checks do not establish
-the board revision by themselves. After reviewing the verified bundle:
-
-```powershell
-fastboot -s $ShieldSerial flash recovery "$Bundle\boot-hevc-server.img"
-```
-
-Require successful sending/writing results. Attach the prepared USB and select
-**Boot recovery kernel** using the tested Fastboot menu procedure. Keep Android
-as fallback. Never flash DTB/bootloader/partition tables/internal userdata,
-relock with custom images, or use `fastboot boot`.
-
-If the matching HDMI-preserving payload is already installed, a USB-only image
-refresh does not require another flash. Automatic Debian boot after reset is
-not established; attended recovery-menu selection remains the tested route.
-
-### 4. Connect and configure
-
-- Find the DHCP address on the local console or router. Console/SSH bring-up
-  login: **`shield` / `shield`**, with passwordless sudo.
-- SSH: `ssh shield@SHIELD_IP`; web dashboard/terminal:
-  `http://SHIELD_IP:8080`; Jellyfin setup: `http://SHIELD_IP:8096`.
-- Create the Jellyfin administrator/library. Register separate media storage
-  using [the Samba guide](debian/SAMBA.md); missing media must not fall back to
-  the root filesystem. Prefer Direct Play. HDR tone mapping/NVENC are unsupported.
-- Check `systemctl --failed --no-pager`, `findmnt /` and available root space.
-  Follow [the validation runbook](debian/VALIDATION_RUNBOOK.md) before unattended
-  use. Change temporary access credentials for permanent operation; no SSH login
-  keys are baked in, and host keys are generated uniquely on first boot.
-
-## Project status — December 2026
-
-Debian and Jellyfin run on the tested a04 Shield from external USB storage.
-The local HDMI login console now works alongside hardware HEVC decoding/scaling.
-This remains an experimental port: **shutdown write durability is unresolved**.
-Results apply to the tested device, profiles and finite workloads.
-
-| Feature | Verified scope |
+| Area | State |
 |---|---|
-| Debian13 ARM64 | External ext4 root, systemd, Gigabit Ethernet, SSH and authenticated web dashboard/terminal. Android retained as fallback. |
-| Jellyfin | Direct Play and actual Main8/Main10 SDR HEVC HLS with AAC, text subtitles and seeking. Android TV visual/lip-sync acceptance remains pending. |
-| Hardware media processing | Tegra NVDEC decoding + VIC 4K→1080p scaling. One full Main10 sample achieved 34.25 fps with **CPU x264 encoding**. |
-| NVENC (research) | A RAM-only diagnostic kernel encoded fixed 256×256 H.264 IDR and P frames that decode correctly. Motion prediction, userspace and Jellyfin integration are not done; no usable hardware encoder yet. |
-| HDMI console | User-tested SOR isolation preserves firmware framebuffer and local login; native KMS/hotplug is not established. |
-| Runtime safeguards | Thermal/storage guards, bounded journals/logs/transcodes and missing-media root-write protection checked. Long-term operation remains unproven. |
-| Validation |243 local tests passed; real ARM64 VM, physical Shield and browser results are recorded separately. |
+| **Boot and storage** | ext4 root on internal eMMC (Android `UDA` partition, about 11.4 GiB) with unattended normal startup. External USB root also supported. USB rescue system in the recovery slot. |
+| **eMMC reliability** | Write verified by full readback checksum. Ordinary reboot and two attended poweroff/cold-start cycles with no ext4 replay or MMC errors. 24-hour service soak on one boot: 1,440 samples, zero alerts. |
+| **System** | Kernel 7.3.3 with Shield patches, systemd, Gigabit Ethernet, SSH, thermal and storage guards, bounded logs. HDMI text console on the firmware framebuffer. |
+| **Jellyfin** | Direct Play, and HLS transcoding of Main8/Main10 SDR HEVC using **NVDEC decode + VIC 4K→1080p scaling** with CPU x264 encode (34 fps on a full Main10 sample). 5.1/7.1 AAC surround on hardware routes. AAC, subtitles and seeking checked. |
+| **HDR10** | Direct Play to HDR-capable clients. Optional profile: NVDEC + 10-bit VIC + CPU tone mapping to SDR H.264 at about 25 fps on 4K HDR10 test clips. |
+| **Web dashboard** | Authenticated status dashboard and terminal on port 8080, media uploads into nested folders on a registered media drive. |
+| **File sharing** | Samba share on a separately registered ext4 media drive. The share stays offline if the drive is missing. |
+| **Updates** | In-place package upgrades on the device (`0.2.0~dev10` running). Signed RAUC A/B updates with Jellyfin health-gated rollback are rehearsed in ARM64 QEMU only. |
+| **NVENC (research)** | A diagnostic kernel encodes fixed 256×256 H.264 IDR and P frames on the hardware that decode correctly. Not yet usable for transcoding. |
 
-Remaining priorities:
+**Not done yet:** a usable hardware encoder, Wi-Fi validation (the board
+ships a generic MAC), native KMS/HDMI hotplug, long multi-day soak with real
+clients, and production atomic updates on the device. See
+[NEXT](AGENT/NEXT.md) for the full list.
 
-- **Shutdown durability:** autonomous poweroff works, but subsequent boots replay
-  ext4's journal and active journal files develop damage. Closed-journal and
-  canary checksums survived; diagnosis and repeated clean-cycle acceptance remain open.
-- **Deployment acceptance:** permanent SSD/Samba workflow, Wi-Fi identity and
-  association/fallback, actual Android TV playback and24/72-hour soak.
-- **Appliance lifecycle:** complete source/license/rebuild closure, state restore
-  activation and durable boot/update rollback. RAUC is a VM laboratory prototype;
-  no production atomic updater or unattended Linux re-entry is claimed.
-- **Further media capabilities:** HDR tone mapping and hardware encoding remain
-  unsupported. Broader decoder conformance is a separate gate.
+## Requirements
 
-The maintainer's device runs packages `0.2.0~dev10` with kernel
-`7.3.3-shield-vic-test` and the separately deployed bootfb recovery payload.
-See [current status](AGENT/STATUS.md) for the latest per-artifact evidence.
+- NVIDIA SHIELD TV **2017, standard 16 GB**, tested board **P2894-0050-a04**.
+  Other models and revisions are not validated.
+- Storage: the internal eMMC for permanent use (**erases Android**), or an
+  external USB drive (SSD preferred). A USB stick for the rescue system.
+  Keep media on a separate registered drive or network share.
+- Wired Ethernet with DHCP for first access. HDMI and a USB keyboard help with
+  recovery.
+- A PC with Fastboot and a USB-A-to-USB-A **data** cable in the rear port
+  nearest HDMI. The documented procedure uses native Windows PowerShell;
+  native Linux Fastboot has passed read-only device checks.
+- A Debian 13 build host (native or WSL2).
+- Stock recovery material matching your installed Android version before
+  unlocking. See [stock recovery](debian/STOCK_RECOVERY.md).
 
-See the [acceptance matrix](AGENT/LATEST_BUILD_ACCEPTANCE.md),
-[prioritized tasks](AGENT/NEXT.md) and
-[HDMI/durability investigation](debian/HDMI_DURABILITY_FOLLOWUP.md).
+## Installation overview
+
+No prebuilt images are published. You build images from source, plus NVIDIA
+firmware you obtain yourself.
+
+1. **Build.** On a Debian 13 host, inspect and run the host setup, then follow
+   [the appliance build workflow](debian/APPLIANCE_BUILD.md):
+
+   ```bash
+   git clone https://github.com/andromeda306/debian4shield.git
+   cd debian4shield
+   bash debian/host-setup.sh --install
+   ```
+
+2. **Prepare a USB root first.** Write the image to a USB drive with full
+   readback verification ([USB preparation](debian/USB_PREPARATION.md)) and boot
+   it from the recovery slot. This becomes your rescue system.
+3. **Check the device.** With the Shield in Fastboot:
+
+   ```
+   fastboot -s <serial> getvar product     # expect t210ref
+   fastboot -s <serial> getvar unlocked    # expect Yes
+   ```
+
+4. **Move to internal storage.** Follow the
+   [internal storage checklist](debian/INTERNAL_STORAGE.md#clean-deployment-checklist):
+   write and verify the eMMC image, test it from the recovery slot, restore the
+   USB rescue to recovery, and only then switch normal boot (LNX) to eMMC.
+5. **Log in and configure.** Find the DHCP address, then use
+   `ssh shield@SHIELD_IP`, the dashboard at `http://SHIELD_IP:8080` and
+   Jellyfin at `http://SHIELD_IP:8096`. Change the default password (see
+   [Security](#security)) and register media storage via the
+   [Samba guide](debian/SAMBA.md).
+
+Never flash DTB, bootloader, BCT or partition tables, never relock with custom
+images installed, and do not use `fastboot boot` (upstream reports a freeze).
+Ongoing maintenance is covered in [MAINTENANCE](debian/MAINTENANCE.md).
+
+## Documentation
+
+- [debian/README.md](debian/README.md): build configuration and options.
+- [AGENT/STATUS.md](AGENT/STATUS.md): current verified state with evidence.
+- [AGENT/LATEST_BUILD_ACCEPTANCE.md](AGENT/LATEST_BUILD_ACCEPTANCE.md): acceptance matrix.
+- [DEBIAN_PORT.md](DEBIAN_PORT.md): chronological development log.
 
 ## Layout
 
@@ -187,9 +127,9 @@ workflows. No CI job flashes or contacts a Shield. Generic VM success does not c
 bash debian/test.sh
 ```
 
-Build scripts create local artifacts. Hardware deployment requires the reviewed
-procedure for the exact device and image. NVENC development is experimental;
-there is no verified hardware encoder yet.
+The suite runs about 280 host-side tests (some need a C/C++ compiler and are
+skipped without optional tools). It never touches a physical disk or device.
+Host tests, ARM64 VM tests and Shield hardware results are recorded separately.
 
 ## Security
 
