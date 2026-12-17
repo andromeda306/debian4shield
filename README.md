@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="debian4shield — Debian 13 on the NVIDIA SHIELD TV 2017" width="720">
+</p>
+
 # debian4shield
 
 Debian 13 ARM64 on external USB storage for the NVIDIA Shield TV 2017
